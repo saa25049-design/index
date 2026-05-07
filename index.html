@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini MOBA 5v5 - League of Legends Edition</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Roboto:wght@400;700&display=swap');
+        
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #010a13; font-family: 'Roboto', sans-serif; user-select: none; }
+        canvas { display: block; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        
+        /* チャンピオン選択画面 */
+        #champ-select {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle at center, #091428 0%, #010a13 100%);
+            pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100;
+        }
+        #champ-select h1 { color: #f0e6d2; font-family: 'Cinzel', serif; font-size: 48px; margin-bottom: 10px; letter-spacing: 4px; text-shadow: 0 0 20px rgba(200, 170, 110, 0.8); }
+        #champ-select p { color: #a09b8c; margin-bottom: 40px; font-size: 18px; letter-spacing: 1px; }
+        .champ-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; max-width: 1000px; }
+        .champ-card {
+            background: linear-gradient(180deg, #1e2328, #0a0a0c); border: 2px solid #3c3c41; border-radius: 4px; padding: 20px;
+            cursor: pointer; transition: all 0.2s; text-align: center; color: white; position: relative; overflow: hidden;
+        }
+        .champ-card::before { content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, rgba(200,170,110,0.1) 0%, transparent 70%); opacity: 0; transition: opacity 0.3s; }
+        .champ-card:hover::before { opacity: 1; }
+        .champ-card:hover { border-color: #c8aa6e; transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5); }
+        .champ-card.selected { border-color: #f1c40f; box-shadow: 0 0 20px rgba(241, 196, 15, 0.6); transform: translateY(-5px); }
+        .champ-icon-ph { width: 90px; height: 90px; margin: 0 auto 15px; border-radius: 50%; border: 2px solid #c8aa6e; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold; background: #010a13; color: #c8aa6e; font-family: 'Cinzel', serif;}
+        .champ-name { font-weight: bold; font-size: 18px; color: #f0e6d2; }
+        .champ-role { font-size: 12px; color: #a09b8c; text-transform: uppercase; letter-spacing: 2px; margin-top: 8px;}
+        .lock-in-btn {
+            margin-top: 50px; padding: 15px 60px; font-size: 24px; font-family: 'Cinzel', serif; font-weight: bold; cursor: pointer;
+            background: linear-gradient(180deg, #1e2328, #010a13); color: #c8aa6e; border: 2px solid #c8aa6e;
+            border-radius: 2px; transition: all 0.2s; text-transform: uppercase; letter-spacing: 3px; box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+        .lock-in-btn:hover:not(:disabled) { background: #c8aa6e; color: #010a13; box-shadow: 0 0 20px rgba(200, 170, 110, 0.5); }
+        .lock-in-btn:disabled { border-color: #3c3c41; color: #3c3c41; cursor: default; }
+
+        #countdown-display {
+            display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 250px; font-family: 'Cinzel', serif; font-weight: bold; color: #f0e6d2; text-shadow: 0 0 50px rgba(200, 170, 110, 0.8), 0 0 20px #000;
+            z-index: 105; pointer-events: none; animation: pulse 1s infinite;
+        }
+        @keyframes pulse { 0% { transform: translate(-50%, -50%) scale(0.8); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(1.3); opacity: 0; } }
+
+        /* LOL風 HUD UI */
+        .hud-top-right {
+            position: absolute; top: 0; right: 0; display: flex; flex-direction: column; align-items: flex-end; padding: 10px;
+        }
+        .scoreboard {
+            background: rgba(1, 10, 19, 0.85); color: white; padding: 5px 20px; border-bottom-left-radius: 10px;
+            font-size: 18px; font-weight: bold; display: flex; gap: 20px; border: 2px solid #785a28; border-top: none; border-right: none; align-items: center; box-shadow: -2px 2px 10px rgba(0,0,0,0.8);
+        }
+        .score-blue { color: #00a0e9; text-shadow: 0 0 5px #00a0e9; font-size: 22px;}
+        .score-vs { color: #a09b8c; font-size: 14px; margin: 0 -10px; }
+        .score-red { color: #e74c3c; text-shadow: 0 0 5px #e74c3c; font-size: 22px;}
+        .time-display { color: #f0e6d2; font-size: 18px; font-weight: normal; margin-left: 10px; padding-left: 10px; border-left: 1px solid #785a28;}
+        
+        .hud-bottom {
+            position: absolute; bottom: 0; left: 0; width: 100%; display: flex; justify-content: center; align-items: flex-end; padding-bottom: 10px; pointer-events: none;
+        }
+        
+        /* 中央のスキル＆ステータスバー */
+        .hud-center {
+            background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="%23010a13" fill-opacity="0.9"/></svg>');
+            border: 2px solid #785a28; border-radius: 5px; display: flex; flex-direction: column; align-items: center; padding: 10px; pointer-events: auto; box-shadow: 0 0 20px rgba(0,0,0,0.9);
+            position: relative;
+        }
+        .hud-center::before { content: ''; position: absolute; top: -5px; left: -5px; right: -5px; bottom: -5px; border: 1px solid #463714; pointer-events: none; border-radius: 7px; }
+
+        .health-mana-container { width: 400px; margin-bottom: 10px; }
+        .health-bar { width: 100%; height: 22px; background: #111; border: 2px solid #1e2328; border-radius: 2px; overflow: hidden; position: relative; margin-bottom: 4px; box-shadow: inset 0 2px 5px rgba(0,0,0,0.8); }
+        .health-fill { width: 100%; height: 100%; background: linear-gradient(0deg, #1d6e32, #2ecc71); transition: width 0.1s; }
+        .mana-bar { width: 100%; height: 10px; background: #111; border: 2px solid #1e2328; border-radius: 2px; overflow: hidden; position: relative; }
+        .mana-fill { width: 100%; height: 100%; background: linear-gradient(0deg, #0a4f8b, #0090ff); }
+        .bar-text { position: absolute; top: 0; left: 0; width: 100%; height: 100%; text-align: center; color: white; font-size: 12px; font-weight: bold; line-height: 22px; text-shadow: 1px 1px 2px black; }
+
+        .skills-container { display: flex; gap: 8px; }
+        .skill-btn {
+            width: 50px; height: 50px; background: #1e2328; border: 2px solid #785a28; border-radius: 3px;
+            position: relative; display: flex; align-items: center; justify-content: center; color: #f0e6d2; font-weight: bold; font-size: 20px;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+        .skill-btn.passive { width: 40px; height: 40px; border-radius: 50%; margin-right: 10px; align-self: flex-end;}
+        .skill-btn.summoner { width: 40px; height: 40px; margin-left: 5px; align-self: flex-end;}
+        
+        .skill-btn .key {
+            position: absolute; top: 2px; left: 4px; color: #f0e6d2; font-size: 10px; font-weight: bold; text-shadow: 1px 1px 1px #000;
+        }
+        .cooldown-overlay { position: absolute; bottom: 0; left: 0; width: 100%; height: 0%; background: rgba(0, 0, 0, 0.75); transition: height 0.1s linear; display: flex; align-items: center; justify-content: center; color: #f1c40f; font-size: 18px; font-weight: bold; overflow: hidden; border-radius: 1px;}
+        
+        /* 左下のキャラアイコン */
+        .hud-left {
+            position: absolute; bottom: 0; left: 0; background: rgba(1, 10, 19, 0.9); border: 2px solid #785a28; border-left: none; border-bottom: none;
+            padding: 10px; display: flex; align-items: center; gap: 15px; border-top-right-radius: 5px; pointer-events: auto;
+        }
+        .char-portrait { width: 80px; height: 80px; border-radius: 50%; border: 3px solid #c8aa6e; background: #1e2328; display: flex; align-items: center; justify-content: center; font-size: 24px; font-family: 'Cinzel', serif; color: #c8aa6e; box-shadow: 0 0 10px rgba(0,0,0,0.8); }
+        .char-stats { color: #a09b8c; font-size: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+        .stat-item { display: flex; align-items: center; gap: 5px; }
+        .stat-icon { width: 14px; height: 14px; background: #c8aa6e; border-radius: 50%; }
+
+        /* 右下のミニマップ */
+        #minimap-wrapper {
+            position: absolute; bottom: 0; right: 0; border: 2px solid #785a28; border-right: none; border-bottom: none; border-top-left-radius: 5px;
+            background: rgba(1, 10, 19, 0.9); padding: 5px; pointer-events: auto;
+        }
+        #minimap { width: 240px; height: 240px; border: 1px solid #463714; }
+
+        #announcement { position: absolute; top: 150px; left: 50%; transform: translateX(-50%); font-size: 36px; font-family: 'Cinzel', serif; font-weight: bold; color: white; text-shadow: 0 0 10px rgba(0,0,0,0.8), 0 0 20px rgba(0,0,0,0.8); pointer-events: none; opacity: 0; transition: opacity 0.5s; text-align: center; z-index: 50; text-transform: uppercase;}
+        
+        #game-over { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(1, 10, 19, 0.95); color: white; padding: 50px 80px; border-radius: 5px; border: 2px solid #c8aa6e; text-align: center; pointer-events: auto; z-index: 200; box-shadow: 0 0 50px #000;}
+        #game-over h1 { font-size: 60px; margin: 0 0 20px 0; color: #c8aa6e; font-family: 'Cinzel', serif; text-transform: uppercase; text-shadow: 0 0 20px rgba(200, 170, 110, 0.5);}
+
+        .instructions { position: absolute; top: 10px; left: 10px; background: rgba(1, 10, 19, 0.8); color: #a09b8c; padding: 15px; border-radius: 5px; font-size: 13px; line-height: 1.6; border: 1px solid #785a28; }
+        .instructions span { color: #c8aa6e; font-weight: bold; }
+        
+        #recall-bar-container { display: none; position: absolute; top: 60%; left: 50%; transform: translateX(-50%); width: 300px; height: 12px; background: #111; border: 2px solid #c8aa6e; border-radius: 2px; }
+        #recall-bar-fill { width: 0%; height: 100%; background: #00a0e9; box-shadow: 0 0 10px #00a0e9;}
+
+        /* 復活タイマー */
+        #respawn-timer-container {
+            display: none; position: absolute; top: 15%; left: 50%; transform: translateX(-50%);
+            text-align: center; color: white; text-shadow: 0 0 10px #000; pointer-events: none; z-index: 100;
+        }
+        #respawn-timer-container .title { font-size: 16px; color: #a09b8c; letter-spacing: 2px; }
+        #respawn-timer-text { font-size: 56px; font-weight: bold; color: #e74c3c; font-family: 'Cinzel', serif; margin-top: 5px; }
+    </style>
+</head>
+<body>
+    <div id="champ-select">
+        <h1>Choose Your Champion</h1>
+        <p>サモナーズリフトへようこそ</p>
+        <div class="champ-grid" id="champ-grid"></div>
+        <button class="lock-in-btn" id="lock-in-btn" disabled>LOCK IN</button>
+        <div id="countdown-display">3</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui-layer" style="display:none;">
+        <div class="instructions">
+            <strong>CONTROLS</strong><br>
+            <span>W A S D</span> : 移動<br>
+            <span>Space</span> : 通常攻撃<br>
+            <span>Q</span> : スキル（カーソル方向）<br>
+            <span>B</span> : リコール（帰還）
+        </div>
+
+        <div class="hud-top-right">
+            <div class="scoreboard">
+                <span class="score-blue" id="blue-kills">0</span>
+                <span class="score-vs">VS</span>
+                <span class="score-red" id="red-kills">0</span>
+                <span class="time-display" id="game-time">00:00</span>
+            </div>
+            <div style="display:flex; gap:10px; margin-top:10px;">
+                <div style="background:rgba(1,10,19,0.8); border:1px solid #3498db; padding:5px; border-radius:3px; color:#3498db; font-weight:bold; font-size:12px;">DRAGON <span id="blue-dragon">0</span></div>
+                <div style="background:rgba(1,10,19,0.8); border:1px solid #e74c3c; padding:5px; border-radius:3px; color:#e74c3c; font-weight:bold; font-size:12px;">DRAGON <span id="red-dragon">0</span></div>
+            </div>
+        </div>
+
+        <div id="announcement"></div>
+        <div id="recall-bar-container"><div id="recall-bar-fill"></div></div>
+        
+        <div id="respawn-timer-container">
+            <div class="title">RESPAWNING IN</div>
+            <div id="respawn-timer-text">10</div>
+        </div>
+
+        <div class="hud-left">
+            <div class="char-portrait" id="player-portrait">CH</div>
+            <div class="char-stats">
+                <div style="font-weight:bold; color:#f0e6d2; font-size:16px; margin-bottom:5px; grid-column: span 2;" id="player-champ-name">Champion</div>
+                <div class="stat-item"><div class="stat-icon" style="background:#e74c3c;"></div><span id="stat-ad">0</span></div>
+                <div class="stat-item"><div class="stat-icon" style="background:#9b59b6;"></div><span id="stat-ap">0</span></div>
+                <div class="stat-item"><div class="stat-icon" style="background:#f1c40f;"></div><span id="stat-as">0.0</span></div>
+                <div class="stat-item"><div class="stat-icon" style="background:#3498db;"></div><span id="stat-ms">0</span></div>
+            </div>
+        </div>
+
+        <div class="hud-bottom">
+            <div class="hud-center">
+                <div class="health-mana-container">
+                    <div class="health-bar"><div class="health-fill" id="player-health-fill"></div><div class="bar-text" id="player-health-text">1000 / 1000</div></div>
+                    <div class="mana-bar"><div class="mana-fill"></div></div>
+                </div>
+                <div class="skills-container">
+                    <div class="skill-btn passive"><div class="key">P</div></div>
+                    <div class="skill-btn" style="background:#2c3e50;"><div class="key">A</div><span style="font-size:12px">ATK</span><div id="cd-attack" class="cooldown-overlay"></div></div>
+                    <div class="skill-btn" style="background:#8e44ad;"><div class="key">Q</div><span style="font-size:12px" id="ui-skill-key">SKL</span><div id="cd-ult" class="cooldown-overlay"></div></div>
+                    <div class="skill-btn" style="opacity:0.5;"><div class="key">W</div></div>
+                    <div class="skill-btn" style="opacity:0.5;"><div class="key">E</div></div>
+                    <div class="skill-btn" style="opacity:0.5;"><div class="key">R</div></div>
+                    <div class="skill-btn summoner"><div class="key">D</div></div>
+                    <div class="skill-btn summoner"><div class="key">F</div></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="minimap-wrapper"><canvas id="minimap"></canvas></div>
+        
+        <div id="game-over">
+            <h1 id="game-over-text">VICTORY</h1>
+            <button class="lock-in-btn" style="margin-top: 10px;" onclick="location.reload()">PLAY AGAIN</button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // Sound Engine
+        // ==========================================
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+        const SoundManager = {
+            init: function() {
+                if (!audioCtx) audioCtx = new AudioContext();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                this.playBGM();
+            },
+            getVolumeByDistance: function(x, y, baseVol) {
+                if (x === undefined || y === undefined) return baseVol;
+                let targetX = player ? player.x : camera.x + canvas.width / 2;
+                let targetY = player ? player.y : camera.y + canvas.height / 2;
+                let dist = Math.hypot(x - targetX, y - targetY);
+                let maxDist = 1200; 
+                if (dist > maxDist) return 0;
+                let volMult = 1 - (dist / maxDist);
+                return baseVol * (volMult ** 2); 
+            },
+            playAttack: function(x, y, type = 'melee') {
+                if (!audioCtx) return;
+                let vol = this.getVolumeByDistance(x, y, 0.05);
+                if (vol <= 0) return;
+                let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+                if (type === 'melee') { osc.type = 'triangle'; osc.frequency.setValueAtTime(300, audioCtx.currentTime); osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.1); } 
+                else { osc.type = 'sine'; osc.frequency.setValueAtTime(500, audioCtx.currentTime); osc.frequency.exponentialRampToValueAtTime(700, audioCtx.currentTime + 0.1); }
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime); gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+                osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+            },
+            playHit: function(x, y) {
+                if (!audioCtx) return;
+                let vol = this.getVolumeByDistance(x, y, 0.08);
+                if (vol <= 0) return;
+                let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+                osc.type = 'square'; osc.frequency.setValueAtTime(120, audioCtx.currentTime); osc.frequency.exponentialRampToValueAtTime(20, audioCtx.currentTime + 0.15);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime); gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+                osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+            },
+            playSkill: function(x, y) {
+                if (!audioCtx) return;
+                let vol = this.getVolumeByDistance(x, y, 0.06);
+                if (vol <= 0) return;
+                let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+                osc.type = 'sine'; osc.frequency.setValueAtTime(150, audioCtx.currentTime); osc.frequency.linearRampToValueAtTime(600, audioCtx.currentTime + 0.3);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+                osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+            },
+            playTower: function(x, y) {
+                if (!audioCtx) return;
+                let vol = this.getVolumeByDistance(x, y, 0.04);
+                if (vol <= 0) return;
+                let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(800, audioCtx.currentTime); osc.frequency.exponentialRampToValueAtTime(150, audioCtx.currentTime + 0.25);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime); gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+                let filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(1500, audioCtx.currentTime); filter.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.25);
+                osc.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+            },
+            playBGM: function() {
+                if (!audioCtx) return;
+                let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+                osc.type = 'sine'; osc.frequency.value = 65; 
+                gain.gain.value = 0.01;
+                let lfo = audioCtx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.05;
+                let lfoGain = audioCtx.createGain(); lfoGain.gain.value = 5;
+                lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); lfo.start();
+            }
+        };
+
+        // ==========================================
+        // 3D レンダリング & パス描画エンジン
+        // ==========================================
+        const PITCH = Math.PI / 4; 
+        const sinP = Math.sin(PITCH);
+        const cosP = Math.cos(PITCH);
+
+        function drawPathCommands(ctx, cmds) {
+            ctx.beginPath();
+            for (let cmd of cmds) {
+                if (cmd[0] === 'M') ctx.moveTo(cmd[1], cmd[2]);
+                else if (cmd[0] === 'L') ctx.lineTo(cmd[1], cmd[2]);
+                else if (cmd[0] === 'Q') ctx.quadraticCurveTo(cmd[1], cmd[2], cmd[3], cmd[4]);
+                else if (cmd[0] === 'C') ctx.bezierCurveTo(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
+            }
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+        }
+
+        function draw3DParts(ctx, obj, parts) {
+            const a = obj.facingAngle || 0;
+            const cosA = Math.cos(a); const sinA = Math.sin(a);
+            
+            let tParts = parts.map(p => {
+                let rx = p.x * cosA - p.y * sinA;
+                let ry = p.x * sinA + p.y * cosA;
+                if(p.type === 'path') { rx = p.x; ry = p.y; } 
+                let drawX = rx; let drawY = ry * cosP - p.z * sinP; let depth = ry * sinP + p.z * cosP;
+                return { ...p, drawX, drawY, depth, rx, ry };
+            });
+            
+            tParts.sort((p1, p2) => p1.depth - p2.depth);
+            
+            tParts.forEach(p => {
+                ctx.save();
+                ctx.translate(obj.x + p.drawX, obj.y + p.drawY);
+                
+                // ブッシュ内の半透明処理
+                if (obj.inBush) {
+                    ctx.globalAlpha = 0.6;
+                }
+
+                ctx.fillStyle = p.color;
+                ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+                ctx.lineWidth = 1.5;
+
+                if (p.type === 'sphere') {
+                    ctx.beginPath(); ctx.arc(0, 0, p.r, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+                    if (p.r > 2) {
+                        const grad = ctx.createRadialGradient(-p.r*0.3, -p.r*0.3, 0, 0, 0, p.r);
+                        grad.addColorStop(0, 'rgba(255,255,255,0.3)'); grad.addColorStop(1, 'rgba(0,0,0,0.1)');
+                        ctx.fillStyle = grad; ctx.fill();
+                    }
+                } else if (p.type === 'cylinder') {
+                    const h = p.h * sinP; const rY = p.r * cosP;
+                    ctx.fillRect(-p.r, -h, p.r*2, h); ctx.strokeRect(-p.r, -h, p.r*2, h);
+                    ctx.beginPath(); ctx.ellipse(0, -h, p.r, rY, 0, 0, Math.PI*2); ctx.fill(); ctx.stroke(); 
+                    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, -h, p.r, h); 
+                } else if (p.type === 'box') {
+                    ctx.rotate(p.rot || a);
+                    ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h); ctx.strokeRect(-p.w/2, -p.h/2, p.w, p.h);
+                } else if (p.type === 'path') {
+                    ctx.rotate(p.rot !== undefined ? p.rot : a);
+                    drawPathCommands(ctx, p.cmds);
+                } else if (p.type === 'crystal') {
+                    const h = p.h * sinP; ctx.rotate(p.rot || a);
+                    ctx.beginPath(); ctx.moveTo(0, -h); ctx.lineTo(p.r, 0); ctx.lineTo(0, h * 0.3); ctx.lineTo(-p.r, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, -h); ctx.lineTo(0, h * 0.3); ctx.stroke(); 
+                }
+                ctx.restore();
+            });
+        }
+
+        // ==========================================
+        // チャンピオンデータ
+        // ==========================================
+        const CHAMPIONS = {
+            Garen: { name: 'Garen', role: 'Top', type: 'melee', hp: 2500, speed: 4.0, damage: 80, range: 170, attackSpeed: 1.1, skillCdMax: 60 * 8, skillName: 'Judgment',
+                useSkill: (h, tx, ty) => { h.spinTimer = 60 * 3; SoundManager.playSkill(h.x, h.y); },
+                updateSkill: (h) => {
+                    if (h.spinTimer > 0) {
+                        h.spinTimer--; h.facingAngle += 0.4;
+                        if (frameCount % 10 === 0) { for (let e of entities) if (e.team !== h.team && !e.isDead && getDistance(h, e) < 220 && e.type !== 'structure') { e.takeDamage(40, h); createParticles(e.x, e.y, '#f1c40f', 2); } }
+                    }
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving' && !hero.spinTimer) ? Math.sin(frameCount * 0.15) : 0;
+                    const c = hero.team === 0 ? '#1f3a93' : '#c0392b'; const gold = '#f1c40f'; const silver = '#bdc3c7'; const skin = '#f1c27d';
+                    let parts = [
+                        { x: -9, y: anim*20, z: 25, r: 6, h: 50, color: '#34495e', type: 'cylinder' }, 
+                        { x: 9, y: -anim*20, z: 25, r: 6, h: 50, color: '#34495e', type: 'cylinder' }, 
+                        { x: 0, y: 0, z: 75, type: 'path', color: c, rot: hero.facingAngle, cmds: [['M', -18, 0], ['Q', -30, 40, -25, 75], ['L', 25, 75], ['Q', 30, 40, 18, 0]]},
+                        { x: 0, y: 0, z: 75, r: 12, h: 45, color: silver, type: 'cylinder' }, 
+                        { x: 0, y: 0, z: 110, r: 10, color: skin, type: 'sphere' }, 
+                        { x: -18, y: 0, z: 90, type: 'path', color: silver, rot: hero.facingAngle, cmds: [['M',-5,-15], ['Q',-25,-15, -15,15], ['L',10,15], ['L',10,-15]] },
+                        { x: -18, y: 0, z: 90, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',-5,-10], ['Q',-20,-10, -12,10], ['L',8,10]] }, 
+                        { x: 18, y: 0, z: 90, type: 'path', color: silver, rot: hero.facingAngle, cmds: [['M',5,-15], ['Q',25,-15, 15,15], ['L',-10,15], ['L',-10,-15]] },
+                        { x: 18, y: 0, z: 90, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',5,-10], ['Q',20,-10, 12,10], ['L',-8,10]] },
+                        { x: -18, y: -anim*20, z: 65, r: 4.5, h: 35, color: silver, type: 'cylinder' } 
+                    ];
+                    if (hero.spinTimer) {
+                        parts.push({ x: 25, y: 0, z: 65, r: 4.5, h: 35, color: silver, type: 'cylinder' }); 
+                        parts.push({ x: 45, y: 0, z: 65, type: 'path', color: silver, rot: hero.facingAngle, cmds: [['M',-30,-6], ['L',30,-10], ['L',45,0], ['L',30,10], ['L',-30,6]]}); 
+                        parts.push({ x: 45, y: 0, z: 65, type: 'path', color: '#3498db', rot: hero.facingAngle, cmds: [['M',-25,0], ['L',35,0]]}); 
+                    } else {
+                        parts.push({ x: 18, y: anim*20, z: 65, r: 4.5, h: 35, color: silver, type: 'cylinder' }); 
+                        parts.push({ x: 22, y: anim*20+20, z: 65, type: 'path', color: silver, rot: hero.facingAngle, cmds: [['M',-6,-40], ['L',6,-40], ['L',10,40], ['L',0,55], ['L',-10,40]]});
+                        parts.push({ x: 22, y: anim*20+20, z: 65, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',-15,-25], ['L',15,-25], ['L',0,-15]]}); 
+                    }
+                    return parts;
+                }
+            },
+            Jinx: { name: 'Jinx', role: 'ADC', type: 'ranged', hp: 1150, speed: 4.6, damage: 85, range: 600, attackSpeed: 1.6, skillCdMax: 60 * 7, skillName: 'Super Mega Death Rocket',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); const angle = Math.atan2(ty - h.y, tx - h.x);
+                    let p = new Projectile(h.x, h.y, {x: h.x + Math.cos(angle)*1500, y: h.y + Math.sin(angle)*1500, radius:0}, 250, h.team, false, true);
+                    p.vx = Math.cos(angle) * (p.speed*1.5); p.vy = Math.sin(angle) * (p.speed*1.5); p.size = 25; p.color = '#ff1493'; p.isRocket = true; projectiles.push(p);
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.2) : 0;
+                    const hairBlue = '#00d2ff'; const neonPink = '#ff1493'; const darkBase = '#1a1a1a'; 
+                    const skin = '#fdf0ed'; const gold = '#f1c40f'; const tattoo = '#4a90e2'; 
+                    const metal = '#7f8c8d'; const leather = '#5c4033'; const canvasCloth = '#2b2b2b';
+                    const rubber = '#111111';
+
+                    let parts = [
+                        { x: 6, y: -anim*20, z: 25, r: 3, h: 50, color: darkBase, type: 'cylinder' }, 
+                        { x: 6, y: -anim*20, z: 35, r: 3.2, h: 10, color: neonPink, type: 'cylinder' }, 
+                        { x: 6, y: -anim*20, z: 15, r: 3.2, h: 10, color: neonPink, type: 'cylinder' }, 
+                        { x: 6, y: -anim*20, z: 25, r: 3.3, h: 6, color: skin, type: 'cylinder' }, 
+                        { x: 6, y: -anim*20+3, z: 25, r: 1, color: '#c0392b', type: 'sphere' }, 
+                        { x: 6, y: -anim*20, z: 5, r: 4, h: 10, color: rubber, type: 'cylinder' }, 
+                        { x: -6, y: anim*20, z: 25, r: 3, h: 50, color: skin, type: 'cylinder' },
+                        { x: -6, y: anim*20, z: 40, r: 3.5, h: 8, color: leather, type: 'cylinder' }, 
+                        { x: -6, y: anim*20, z: 40, w: 6, h: 12, color: darkBase, type: 'box', rot: hero.facingAngle }, 
+                        { x: -6, y: anim*20, z: 10, r: 4, h: 20, color: metal, type: 'cylinder' }, 
+                        { x: -6, y: anim*20+3, z: 15, r: 4.2, h: 2, color: gold, type: 'cylinder' }, 
+                        { x: -6, y: anim*20, z: 2, r: 4.5, h: 4, color: rubber, type: 'cylinder' }, 
+
+                        { x: 0, y: 0, z: 65, r: 4, h: 30, color: skin, type: 'cylinder' }, 
+                        { x: -2, y: 0, z: 75, type: 'path', color: canvasCloth, rot: hero.facingAngle, cmds: [['M',-4,5],['L',4,5],['L',2,-15],['L',-2,-15]] }, 
+                        { x: 0, y: 0, z: 68, type: 'path', color: leather, rot: hero.facingAngle, cmds: [['M',-4,-2],['L',4,2],['L',4,4],['L',-4,0]] }, 
+                        { x: 0, y: 2, z: 68, r: 1.5, color: metal, type: 'sphere' }, 
+                        { x: -3, y: 4, z: 80, r: 3, color: canvasCloth, type: 'sphere' }, 
+                        { x: 3, y: 4, z: 80, r: 3, color: canvasCloth, type: 'sphere' }, 
+                        { x: 0, y: 0, z: 70, r: 5, h: 4, color: leather, type: 'cylinder' }, 
+                        { x: 0, y: 5, z: 70, w: 5, h: 5, color: gold, type: 'box', rot: hero.facingAngle }, 
+                        { x: 3, y: 1, z: 75, r: 3.5, h: 15, color: tattoo, type: 'cylinder' }, 
+
+                        { x: -12, y: -anim*20, z: 70, r: 2, h: 35, color: skin, type: 'cylinder' },
+                        { x: -12, y: -anim*20, z: 55, r: 2.5, h: 20, color: darkBase, type: 'cylinder' }, 
+                        { x: -12, y: -anim*20, z: 65, r: 2.6, h: 2, color: leather, type: 'cylinder' }, 
+                        { x: 12, y: anim*20, z: 70, r: 2, h: 35, color: skin, type: 'cylinder' },
+                        { x: 12, y: anim*20, z: 75, r: 2.2, h: 15, color: tattoo, type: 'cylinder' }, 
+                        { x: 12, y: anim*20, z: 50, r: 2.5, h: 25, color: neonPink, type: 'cylinder' }, 
+
+                        { x: 0, y: 0, z: 95, r: 6, color: skin, type: 'sphere' },
+                        { x: -2.5, y: 5, z: 96, r: 2, color: neonPink, type: 'sphere' }, 
+                        { x: 2.5, y: 5, z: 96, r: 2, color: '#333', type: 'sphere' }, 
+                        { x: -2.5, y: 5.5, z: 97, r: 0.8, color: '#fff', type: 'sphere' }, 
+                        { x: 2.5, y: 5.5, z: 97, r: 0.8, color: '#fff', type: 'sphere' }, 
+                        { x: 0, y: 6, z: 93, type: 'path', color: '#111', rot: hero.facingAngle, cmds: [['M',-3,0],['Q',0,-2,3,0],['L',2,1],['Q',0,-1,-2,1]] }, 
+                        { x: 0, y: -2, z: 95, r: 6.5, h: 2, color: leather, type: 'cylinder' }, 
+
+                        { x: 0, y: -2, z: 100, r: 6.5, color: hairBlue, type: 'sphere' }, 
+                        { x: -7, y: -2, z: 100, r: 2.5, color: metal, type: 'sphere' }, 
+                        { x: 7, y: -2, z: 100, r: 2.5, color: metal, type: 'sphere' }, 
+                        
+                        { x: 0, y: -2, z: 100, type: 'path', color: hairBlue, rot: hero.facingAngle, cmds: [['M', -6, 0], ['Q', -35, 25, -20, 65], ['Q', -10, 40, -2, 0]]},
+                        { x: 0, y: -2, z: 100, type: 'path', color: hairBlue, rot: hero.facingAngle, cmds: [['M', 6, 0], ['Q', 35, 25, 20, 65], ['Q', 10, 40, 2, 0]]},
+                        { x: -25, y: 15, z: 60, r: 3, h: 4, color: gold, type: 'cylinder' }, 
+                        { x: 25, y: 15, z: 60, r: 3, h: 4, color: gold, type: 'cylinder' }, 
+                        { x: 0, y: -2, z: 100, type: 'path', color: hairBlue, rot: hero.facingAngle, cmds: [['M', -7, 2], ['Q', -45, 15, -55, -25], ['Q', -35, 0, -4, 2]]},
+                        { x: 0, y: -2, z: 100, type: 'path', color: hairBlue, rot: hero.facingAngle, cmds: [['M', 7, 2], ['Q', 45, 15, 55, -25], ['Q', 35, 0, 4, 2]]},
+                        { x: 0, y: -2, z: 100, type: 'path', color: '#111', rot: hero.facingAngle, cmds: [['M', 5, 2], ['Q', 20, 30, 25, 10], ['Q', 15, 20, 3, 2]]},
+                        { x: -12, y: 5, z: 80, r: 1.5, h: 20, color: hairBlue, type: 'cylinder' }, 
+                        { x: -12, y: 5, z: 80, type: 'path', color: leather, rot: hero.facingAngle, cmds: [['M',-2,-5],['L',2,-3],['M',-2,0],['L',2,2],['M',-2,5],['L',2,7]] },
+                        { x: 0, y: -2, z: 100, type: 'path', color: hairBlue, rot: hero.facingAngle, cmds: [['M', -4, -4], ['C', -20, -30, -30, 30, -10, 50], ['C', -20, 20, -10, -20, -2, -4]]},
+                        { x: 0, y: -2, z: 100, type: 'path', color: hairBlue, rot: hero.facingAngle, cmds: [['M', -20, 65], ['Q', -25, 80, -15, 90], ['M', -20, 65], ['Q', -35, 70, -30, 85]]},
+                        { x: 0, y: -2, z: 100, type: 'path', color: hairBlue, rot: hero.facingAngle, cmds: [['M', 20, 65], ['Q', 25, 80, 15, 90], ['M', 20, 65], ['Q', 35, 70, 30, 85]]},
+
+                        { x: 25, y: 5, z: 65, r: 6, h: 15, color: metal, type: 'cylinder' }, 
+                        { x: 25, y: 5, z: 65, r: 6.5, h: 2, color: darkBase, type: 'cylinder' }, 
+                        { x: 25, y: 5, z: 60, r: 6.5, h: 2, color: darkBase, type: 'cylinder' }, 
+                        { x: 25, y: 15, z: 65, type: 'path', color: darkBase, rot: hero.facingAngle, cmds: [['M', -10, 0], ['L', 10, 0], ['L', 15, 10], ['L', -15, 10]] }, 
+                        { x: 25, y: 15, z: 65, r: 3, color: gold, type: 'sphere' }, 
+                        { x: 25, y: 15, z: 65, type: 'path', color: '#e74c3c', rot: hero.facingAngle, cmds: [['M',-12,-10],['L',-4,-10],['M',-12,-5],['L',-4,-5]] }, 
+                        { x: 25, y: 15, z: 65, type: 'path', color: '#2b3a42', rot: hero.facingAngle, cmds: [['M', -15, -45], ['L', 15, -45], ['Q', 25, 0, 15, 60], ['L', 5, 70], ['L', -5, 70], ['L', -15, 60], ['Q', -25, 0, -15, -45]]},
+                        { x: 32, y: 15, z: 105, r: 4, color: neonPink, type: 'sphere' }, 
+                        { x: 18, y: 15, z: 105, r: 4, color: neonPink, type: 'sphere' }, 
+                        { x: 25, y: 22, z: 115, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M', -8, -5], ['L', -4, 0], ['L', 0, -5], ['L', 4, 0], ['L', 8, -5]] }, 
+                        { x: 25, y: 10, z: 100, r: 1.5, color: gold, type: 'sphere' }, 
+                        { x: 25, y: 10, z: 80, r: 1.5, color: gold, type: 'sphere' }, 
+                        { x: 25, y: 15, z: 40, r: 2.5, h: 10, color: rubber, type: 'cylinder' }, 
+                        { x: 25, y: 15, z: 40, type: 'path', color: darkBase, rot: hero.facingAngle, cmds: [['M', -2.5, 0], ['L', 2.5, 0]] }, 
+                        
+                        { x: -15, y: -15, z: 85, r: 5, h: 40, color: metal, type: 'cylinder' },
+                        { x: -15, y: -15, z: 105, r: 6, h: 10, color: neonPink, type: 'cylinder' },
+                        { x: -15, y: -15, z: 85, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',-5,0],['L',5,0],['M',-5,10],['L',5,10]] } 
+                    ];
+                    return parts;
+                }
+            },
+            Darius: { name: 'Darius', role: 'Top', type: 'melee', hp: 2400, speed: 3.8, damage: 85, range: 180, attackSpeed: 1.0, skillCdMax: 60 * 6, skillName: 'Decimate',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); createParticles(h.x, h.y, '#c0392b', 30, null, 2);
+                    for (let e of entities) if (e.team !== h.team && !e.isDead && getDistance(h, e) < 250 && e.type !== 'structure') { e.takeDamage(180, h); h.heal(80); }
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.15) : 0;
+                    const armor = '#2c3e50'; const red = '#c0392b'; const skin = '#f1c27d';
+                    return [
+                        { x: -8, y: anim*18, z: 25, r: 6, h: 50, color: armor, type: 'cylinder' },
+                        { x: 8, y: -anim*18, z: 25, r: 6, h: 50, color: armor, type: 'cylinder' },
+                        { x: 0, y: -10, z: 70, type: 'path', color: red, rot: hero.facingAngle, cmds: [['M',-15,0], ['L',15,0], ['L',20,60], ['L',-20,60]] }, 
+                        { x: 0, y: 0, z: 75, r: 14, h: 45, color: '#1a1a1a', type: 'cylinder' }, 
+                        { x: 0, y: 0, z: 110, r: 8, color: skin, type: 'sphere' },
+                        { x: -18, y: 0, z: 95, type: 'path', color: armor, rot: hero.facingAngle, cmds: [['M',0,-10], ['L',-20,-15], ['L',-25,10], ['L',0,15]] },
+                        { x: 18, y: 0, z: 95, type: 'path', color: armor, rot: hero.facingAngle, cmds: [['M',0,-10], ['L',20,-15], ['L',25,10], ['L',0,15]] },
+                        { x: -18, y: -anim*18, z: 65, r: 5, h: 40, color: armor, type: 'cylinder' },
+                        { x: 18, y: anim*18, z: 65, r: 5, h: 40, color: armor, type: 'cylinder' },
+                        { x: 22, y: 20, z: 65, type: 'path', color: '#7f8c8d', rot: Math.PI/6, cmds: [['M',-4,-60], ['L',4,-60], ['L',4,60], ['L',-4,60]] }, 
+                        { x: 45, y: 40, z: 65, type: 'path', color: armor, rot: hero.facingAngle + Math.PI/6, cmds: [['M',-5,-35], ['Q', 40, 0, -5, 35], ['L', -15, 0]] }, 
+                        { x: 45, y: 40, z: 65, type: 'path', color: red, rot: hero.facingAngle + Math.PI/6, cmds: [['M',2,-30], ['Q', 30, 0, 2, 30], ['L', -5, 0]] } 
+                    ];
+                }
+            },
+            Ahri: { name: 'Ahri', role: 'Mid', type: 'ranged', hp: 1400, speed: 4.2, damage: 60, range: 450, attackSpeed: 1.3, skillCdMax: 60 * 5, skillName: 'Orb of Deception',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); const angle = Math.atan2(ty - h.y, tx - h.x);
+                    let p = new Projectile(h.x, h.y, {x: h.x + Math.cos(angle)*700, y: h.y + Math.sin(angle)*700, radius:0}, 140, h.team, false, true);
+                    p.vx = Math.cos(angle) * p.speed; p.vy = Math.sin(angle) * p.speed; p.piercing = true; p.size = 22; p.color = '#3498db'; projectiles.push(p);
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.15) : 0;
+                    const c = hero.team === 0 ? '#e74c3c' : '#c0392b'; const skin = '#fdf0ed';
+                    let parts = [
+                        { x: -4, y: anim*15, z: 25, r: 3.5, h: 50, color: skin, type: 'cylinder' }, 
+                        { x: 4, y: -anim*15, z: 25, r: 3.5, h: 50, color: skin, type: 'cylinder' },
+                        { x: 0, y: 0, z: 70, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',-8,-20], ['L',8,-20], ['L',12,20], ['L',-12,20]] }, 
+                        { x: 0, y: 0, z: 85, r: 6, h: 25, color: c, type: 'cylinder' }, 
+                        { x: 0, y: 0, z: 110, r: 7, color: skin, type: 'sphere' }, 
+                        { x: 0, y: 3, z: 112, r: 7.5, color: '#111', type: 'sphere' }, 
+                        { x: -5, y: 2, z: 118, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',0,0],['L',-5,10],['L',5,5]]},
+                        { x: 5, y: 2, z: 118, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',0,0],['L',5,10],['L',-5,5]]},
+                        { x: 0, y: -5, z: 65, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',0,0], ['C', -50, -30, -80, 50, -20, 80], ['C', -40, 40, -20, 10, 0, 0]]},
+                        { x: 0, y: -5, z: 65, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',0,0], ['C', 50, -30, 80, 50, 20, 80], ['C', 40, 40, 20, 10, 0, 0]]},
+                        { x: 0, y: -5, z: 65, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',0,0], ['C', -30, -50, -20, 70, 0, 90], ['C', -10, 50, -10, 10, 0, 0]]},
+                        { x: 0, y: -5, z: 65, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',0,0], ['C', 30, -50, 20, 70, 0, 90], ['C', 10, 50, 10, 10, 0, 0]]},
+                        { x: -12, y: -anim*15, z: 80, r: 3, h: 30, color: skin, type: 'cylinder' }, 
+                        { x: 12, y: anim*15, z: 80, r: 3, h: 30, color: skin, type: 'cylinder' },
+                        { x: 0, y: 25, z: 80, r: 10, color: '#3498db', type: 'sphere' },
+                        { x: 0, y: 25, z: 80, r: 5, color: '#fff', type: 'sphere' }
+                    ];
+                    return parts;
+                }
+            },
+            Zed: { name: 'Zed', role: 'Mid', type: 'melee', hp: 1600, speed: 4.5, damage: 85, range: 160, attackSpeed: 1.4, skillCdMax: 60 * 4, skillName: 'Razor Shuriken',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); const angle = Math.atan2(ty - h.y, tx - h.x);
+                    let p = new Projectile(h.x, h.y, {x: h.x + Math.cos(angle)*650, y: h.y + Math.sin(angle)*650, radius:0}, 110, h.team, false, true);
+                    p.vx = Math.cos(angle) * p.speed; p.vy = Math.sin(angle) * p.speed; p.piercing = true; p.size = 20; p.color = '#e74c3c'; p.isShuriken = true; projectiles.push(p);
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.18) : 0; 
+                    const c = '#1e272e'; const armor = '#34495e'; const red = '#e74c3c';
+                    return [
+                        { x: -7, y: anim*22, z: 25, r: 6, h: 50, color: c, type: 'cylinder' },
+                        { x: 7, y: -anim*22, z: 25, r: 6, h: 50, color: c, type: 'cylinder' },
+                        { x: 0, y: 0, z: 75, r: 12, h: 45, color: armor, type: 'cylinder' },
+                        { x: 0, y: 0, z: 110, r: 9, color: '#111', type: 'sphere' }, 
+                        { x: 0, y: 0, z: 110, type: 'path', color: armor, rot: hero.facingAngle, cmds: [['M',-9,0],['Q',0,12,9,0],['L',0,-12]]}, 
+                        { x: -3, y: 7, z: 110, r: 1.5, color: red, type: 'sphere' }, 
+                        { x: 3, y: 7, z: 110, r: 1.5, color: red, type: 'sphere' },
+                        { x: -14, y: -anim*20, z: 75, r: 4, h: 35, color: armor, type: 'cylinder' },
+                        { x: 14, y: anim*20, z: 75, r: 4, h: 35, color: armor, type: 'cylinder' },
+                        { x: -18, y: -anim*20+8, z: 65, type: 'path', color: red, rot: hero.facingAngle, cmds: [['M',-2,-20],['L',2,-20],['L',4,20],['L',0,30],['L',-4,20]] },
+                        { x: 18, y: anim*20+8, z: 65, type: 'path', color: red, rot: hero.facingAngle, cmds: [['M',-2,-20],['L',2,-20],['L',4,20],['L',0,30],['L',-4,20]] },
+                        { x: 0, y: -12, z: 90, type: 'path', color: armor, rot: hero.facingAngle, cmds: [['M',-20,-20],['L',20,20],['M',-20,20],['L',20,-20]] }, 
+                        { x: 0, y: -13, z: 90, type: 'path', color: red, rot: hero.facingAngle, cmds: [['M',-15,-15],['L',15,15],['M',-15,15],['L',15,-15]] }
+                    ];
+                }
+            },
+            Ashe: { name: 'Ashe', role: 'ADC', type: 'ranged', hp: 1200, speed: 4.0, damage: 65, range: 600, attackSpeed: 1.5, skillCdMax: 60 * 6, skillName: 'Volley',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); const bA = Math.atan2(ty - h.y, tx - h.x);
+                    for(let i = -2; i <= 2; i++) {
+                        let a = bA + i * 0.15; let p = new Projectile(h.x, h.y, {x: h.x + Math.cos(a)*600, y: h.y + Math.sin(a)*600, radius:0}, 50, h.team, false, true);
+                        p.vx = Math.cos(a) * p.speed; p.vy = Math.sin(a) * p.speed; p.color = '#74b9ff'; projectiles.push(p);
+                    }
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.15) : 0;
+                    const c = '#0984e3'; const skin = '#fdf0ed';
+                    return [
+                        { x: -4, y: anim*16, z: 25, r: 3.5, h: 50, color: '#2c3e50', type: 'cylinder' },
+                        { x: 4, y: -anim*16, z: 25, r: 3.5, h: 50, color: '#2c3e50', type: 'cylinder' },
+                        { x: 0, y: 0, z: 75, r: 6, h: 40, color: '#34495e', type: 'cylinder' },
+                        { x: 0, y: -6, z: 65, type: 'path', color: c, rot: hero.facingAngle, cmds: [['M',-12,20], ['Q',0,-10,12,20], ['L',20,-50], ['L',-20,-50]]},
+                        { x: 0, y: 0, z: 110, r: 7, color: skin, type: 'sphere' },
+                        { x: 0, y: 0, z: 112, r: 7.5, color: c, type: 'sphere' }, 
+                        { x: 0, y: 4, z: 112, type: 'path', color: '#fff', rot: hero.facingAngle, cmds: [['M',-5,-5], ['L',5,-5], ['L',0,5]]}, 
+                        { x: -12, y: -anim*16, z: 75, r: 3, h: 35, color: skin, type: 'cylinder' },
+                        { x: 12, y: anim*16+10, z: 75, r: 3, h: 35, color: skin, type: 'cylinder' }, 
+                        { x: 20, y: 25, z: 75, type: 'path', color: '#74b9ff', rot: hero.facingAngle, cmds: [['M',0,-40], ['Q',15,0,0,40], ['Q',10,0,0,-40]]} 
+                    ];
+                }
+            },
+            Leona: { name: 'Leona', role: 'Support', type: 'melee', hp: 2100, speed: 3.8, damage: 55, range: 150, attackSpeed: 1.0, skillCdMax: 60 * 8, skillName: 'Solar Flare',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); createParticles(tx, ty, '#f1c40f', 30, null, 3);
+                    for (let e of entities) if (e.team !== h.team && !e.isDead && getDistanceSq({x:tx,y:ty}, e) < 250*250 && e.type !== 'structure') e.takeDamage(100, h);
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.15) : 0;
+                    const gold = '#f1c40f'; const red = '#d35400'; const armor = '#d4af37';
+                    return [
+                        { x: -5, y: anim*16, z: 25, r: 4.5, h: 50, color: armor, type: 'cylinder' },
+                        { x: 5, y: -anim*16, z: 25, r: 4.5, h: 50, color: armor, type: 'cylinder' },
+                        { x: 0, y: 0, z: 75, r: 8, h: 45, color: red, type: 'cylinder' },
+                        { x: 0, y: 0, z: 110, r: 7, color: '#f1c27d', type: 'sphere' },
+                        { x: 0, y: 0, z: 112, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',-8,-5], ['L',0,10], ['L',8,-5], ['L',0,15]]}, 
+                        { x: -14, y: -anim*16, z: 75, r: 4, h: 35, color: armor, type: 'cylinder' },
+                        { x: 14, y: anim*16, z: 75, r: 4, h: 35, color: armor, type: 'cylinder' },
+                        { x: -22, y: -anim*16+5, z: 75, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',0,30], ['L',-15,0], ['L',0,-30], ['L',15,0]] }, 
+                        { x: -22, y: -anim*16+5, z: 75, r: 8, color: red, type: 'sphere' }, 
+                        { x: 22, y: anim*16+15, z: 75, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',-2,-20], ['L',2,-20], ['L',5,30], ['L',0,40], ['L',-5,30]] } 
+                    ];
+                }
+            },
+            Soraka: { name: 'Soraka', role: 'Support', type: 'ranged', hp: 1200, speed: 3.9, damage: 45, range: 450, attackSpeed: 1.1, skillCdMax: 60 * 9, skillName: 'Wish',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); for (let e of entities) if (e.team === h.team && !e.isDead && e.type === 'hero') { e.heal(250); createParticles(e.x, e.y, '#2ecc71', 15); }
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.15) : 0;
+                    const c = '#9b59b6'; const skin = '#d2b4de'; const gold = '#f1c40f';
+                    return [
+                        { x: 0, y: 0, z: 30, type: 'path', color: c, rot: hero.facingAngle, cmds: [['M',-15,-30],['L',15,-30],['L',20,30],['L',-20,30]] }, 
+                        { x: 0, y: 0, z: 75, r: 6, h: 40, color: c, type: 'cylinder' },
+                        { x: 0, y: 0, z: 110, r: 7, color: skin, type: 'sphere' }, 
+                        { x: 0, y: 4, z: 115, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',-2,-5],['Q',0,10,5,15],['Q',-2,5,2,-5]] }, 
+                        { x: 0, y: 2, z: 112, r: 7.5, color: '#2ecc71', type: 'sphere' }, 
+                        { x: -10, y: -anim*13, z: 75, r: 3, h: 35, color: skin, type: 'cylinder' },
+                        { x: 10, y: anim*13, z: 75, r: 3, h: 35, color: skin, type: 'cylinder' },
+                        { x: 20, y: 15, z: 80, r: 2, h: 70, color: gold, type: 'cylinder' }, 
+                        { x: 20, y: 15, z: 120, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',0,10],['Q',15,0,0,-10],['Q',8,0,0,8]] }, 
+                        { x: 20, y: 15, z: 120, r: 4, color: '#2ecc71', type: 'sphere' } 
+                    ];
+                }
+            },
+            LeeSin: { name: 'Lee Sin', role: 'Jungle', type: 'melee', hp: 1900, speed: 4.4, damage: 75, range: 130, attackSpeed: 1.3, skillCdMax: 60 * 5, skillName: 'Sonic Wave',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); const angle = Math.atan2(ty - h.y, tx - h.x);
+                    h.x += Math.cos(angle) * 300; h.y += Math.sin(angle) * 300; 
+                    createParticles(h.x, h.y, '#fff', 10);
+                    for (let e of entities) if (e.team !== h.team && !e.isDead && getDistance(h, e) < 150 && e.type !== 'structure') e.takeDamage(100, h);
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.2) : 0; 
+                    const pants = '#8e44ad'; const skin = '#f1c27d'; const red = '#c0392b';
+                    return [
+                        { x: -6, y: anim*20, z: 25, r: 5.5, h: 50, color: pants, type: 'cylinder' },
+                        { x: 6, y: -anim*20, z: 25, r: 5.5, h: 50, color: pants, type: 'cylinder' },
+                        { x: 0, y: 0, z: 75, r: 8, h: 40, color: skin, type: 'cylinder' }, 
+                        { x: 0, y: 0, z: 110, r: 7, color: skin, type: 'sphere' },
+                        { x: 0, y: 4, z: 110, type: 'path', color: red, rot: hero.facingAngle, cmds: [['M',-8,-2],['L',8,-2],['L',8,2],['L',-8,2]] }, 
+                        { x: -12, y: -anim*20+10, z: 80, r: 3.5, h: 35, color: skin, type: 'cylinder' }, 
+                        { x: 12, y: anim*20+10, z: 80, r: 3.5, h: 35, color: skin, type: 'cylinder' },
+                        { x: -12, y: -anim*20+15, z: 65, r: 4.5, h: 10, color: '#ecf0f1', type: 'cylinder' }, 
+                        { x: 12, y: anim*20+15, z: 65, r: 4.5, h: 10, color: '#ecf0f1', type: 'cylinder' }
+                    ];
+                }
+            },
+            Amumu: { name: 'Amumu', role: 'Jungle', type: 'melee', hp: 2000, speed: 3.8, damage: 55, range: 130, attackSpeed: 1.0, skillCdMax: 60 * 8, skillName: 'Curse of the Sad Mummy',
+                useSkill: (h, tx, ty) => {
+                    SoundManager.playSkill(h.x, h.y); createParticles(h.x, h.y, '#2ecc71', 40, null, 3);
+                    for (let e of entities) if (e.team !== h.team && !e.isDead && getDistance(h, e) < 250 && e.type !== 'structure') e.takeDamage(120, h);
+                },
+                getParts: (hero) => {
+                    const anim = (hero.state === 'moving') ? Math.sin(frameCount * 0.15) : 0;
+                    const c = '#16a085'; const gold = '#f1c40f';
+                    return [
+                        { x: -4, y: anim*10, z: 15, r: 3.5, h: 30, color: c, type: 'cylinder' },
+                        { x: 4, y: -anim*10, z: 15, r: 3.5, h: 30, color: c, type: 'cylinder' },
+                        { x: 0, y: 0, z: 45, r: 7, h: 30, color: c, type: 'cylinder' },
+                        { x: 0, y: 0, z: 75, r: 12, color: c, type: 'sphere' }, 
+                        { x: 0, y: 10, z: 71, type: 'path', color: gold, rot: hero.facingAngle, cmds: [['M',-4,2],['Q',0,-4,4,2]] }, 
+                        { x: -4, y: 10, z: 78, r: 2.5, color: '#111', type: 'sphere' }, 
+                        { x: 4, y: 10, z: 78, r: 2.5, color: '#111', type: 'sphere' },
+                        { x: -10, y: -anim*10, z: 45, r: 3, h: 25, color: c, type: 'cylinder' },
+                        { x: 10, y: anim*10, z: 45, r: 3, h: 25, color: c, type: 'cylinder' }
+                    ];
+                }
+            }
+        };
+
+        // ==========================================
+        // 可視判定 (Stealth & Brush Logic)
+        // ==========================================
+        function isVisibleToPlayer(entity) {
+            if (entity.team === TEAM_BLUE) return true; // 味方は常に表示
+            if (entity.type === 'structure') return true; // 建物は常に表示
+            if (!entity.inBush) return true; // ブッシュ外は見える
+            if (entity.revealTimer > 0) return true; // 攻撃等でバレている
+            if (player && player.bushId === entity.bushId) return true; // プレイヤーと同じブッシュ
+            // 味方が同じブッシュにいるか
+            for (let ally of entities) {
+                if (ally.team === TEAM_BLUE && ally.bushId === entity.bushId && !ally.isDead) return true;
+            }
+            return false;
+        }
+
+        // ==========================================
+        // エンティティ・システム
+        // ==========================================
+        const canvas = document.getElementById('gameCanvas'); const ctx = canvas.getContext('2d');
+        const minimapCanvas = document.getElementById('minimap'); const minimapCtx = minimapCanvas.getContext('2d');
+        const MAP_SIZE = 5000; const TEAM_BLUE = 0, TEAM_RED = 1, TEAM_NEUTRAL = 2; const FPS = 60;
+        
+        let screenWidth = window.innerWidth, screenHeight = window.innerHeight;
+        canvas.width = screenWidth; canvas.height = screenHeight; minimapCanvas.width = 240; minimapCanvas.height = 240;
+        window.addEventListener('resize', () => { screenWidth = window.innerWidth; screenHeight = window.innerHeight; canvas.width = screenWidth; canvas.height = screenHeight; });
+
+        const keys = {}; const mousePos = { x: screenWidth/2, y: screenHeight/2 };
+        window.addEventListener('keydown', e => { keys[e.code] = true; if(['Space', 'KeyQ', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB'].includes(e.code)) e.preventDefault(); });
+        window.addEventListener('keyup', e => keys[e.code] = false);
+        window.addEventListener('mousemove', e => { mousePos.x = e.clientX; mousePos.y = e.clientY; });
+
+        const camera = { x: 0, y: 0 };
+        let entities = [], projectiles = [], particles = [], floatingTexts = [];
+        let player = null; let score = { blue: 0, red: 0 }; let gameOver = false;
+        let frameCount = 0; let gameTimeSeconds = 0; let bgCanvasCache = null;
+        let teamBuffs = { 0: { dragon: 0 }, 1: { dragon: 0 } }; let announcementTimer = 0;
+
+        const PATHS = { mid: [{x: 500, y: MAP_SIZE-500}, {x: MAP_SIZE/2, y: MAP_SIZE/2}, {x: MAP_SIZE-500, y: 500}], top: [{x: 500, y: MAP_SIZE-500}, {x: 500, y: 450}, {x: MAP_SIZE-500, y: 500}], bot: [{x: 500, y: MAP_SIZE-500}, {x: MAP_SIZE-450, y: MAP_SIZE-500}, {x: MAP_SIZE-500, y: 500}] };
+        const OBSTACLES = [ {x: 1000, y: MAP_SIZE/2 - 750, w: 300, h: 550}, {x: 1500, y: MAP_SIZE/2 - 250, w: 550, h: 300}, {x: MAP_SIZE/2 - 750, y: MAP_SIZE - 1250, w: 550, h: 300}, {x: MAP_SIZE/2 - 250, y: MAP_SIZE - 1750, w: 300, h: 550}, {x: MAP_SIZE/2 + 250, y: 1500, w: 550, h: 300}, {x: MAP_SIZE/2 + 500, y: 1000, w: 300, h: 550}, {x: MAP_SIZE - 1250, y: MAP_SIZE/2 + 250, w: 300, h: 550}, {x: MAP_SIZE - 1750, y: MAP_SIZE/2 + 500, w: 550, h: 300}, {x: MAP_SIZE/2 + 500, y: MAP_SIZE/2 + 500, w: 400, h: 100}, {x: MAP_SIZE/2 + 800, y: MAP_SIZE/2 + 500, w: 100, h: 400},
+                            // 外周壁
+                            {x: 0, y: 0, w: 250, h: 5000}, {x: 0, y: 0, w: 5000, h: 250}, {x: 4750, y: 0, w: 250, h: 5000}, {x: 0, y: 4750, w: 5000, h: 250} ];
+        
+        // ★ 小さな草むらを追加
+        const BRUSHES = [ 
+            {x: MAP_SIZE/2 - 350, y: MAP_SIZE/2 - 70, w: 250, h: 140}, {x: MAP_SIZE/2 + 100, y: MAP_SIZE/2 - 70, w: 250, h: 140}, 
+            {x: 400, y: MAP_SIZE/2 - 250, w: 140, h: 500}, {x: MAP_SIZE/2 - 250, y: 400, w: 500, h: 140}, 
+            {x: MAP_SIZE - 550, y: MAP_SIZE/2 - 250, w: 140, h: 500}, {x: MAP_SIZE/2 - 250, y: MAP_SIZE - 550, w: 500, h: 140},
+            // 追加分
+            {x: 1500, y: 3000, w: 150, h: 150}, {x: 3500, y: 2000, w: 150, h: 150}, {x: 2000, y: 4200, w: 150, h: 150},
+            {x: 3000, y: 800, w: 150, h: 150}, {x: 1800, y: 1500, w: 150, h: 150}, {x: 3200, y: 3500, w: 150, h: 150}
+        ];
+        const TREES = []; 
+
+        function getDistanceSq(e1, e2) { return (e1.x - e2.x)**2 + (e1.y - e2.y)**2; }
+        function getDistance(e1, e2) { return Math.sqrt(getDistanceSq(e1, e2)); }
+        function angleBetween(e1, e2) { return Math.atan2(e2.y - e1.y, e2.x - e1.x); }
+        function getBushId(x, y) { for (let i=0; i<BRUSHES.length; i++) { let b = BRUSHES[i]; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return i; } return -1; }
+        function distToSegment(p, v, w) { let l2 = getDistanceSq(v, w); if (l2===0) return getDistanceSq(p, v); let t = ((p.x - v.x)*(w.x - v.x) + (p.y - v.y)*(w.y - v.y)) / l2; t = Math.max(0, Math.min(1, t)); return getDistanceSq(p, { x: v.x + t*(w.x - v.x), y: v.y + t*(w.y - v.y) }); }
+        function isWalkable(x, y) {
+            for (let obs of OBSTACLES) if (x >= obs.x && x <= obs.x + obs.w && y >= obs.y && y <= obs.y + obs.h) return true;
+            for (let b of BRUSHES) if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return true;
+            if (getDistanceSq({x,y}, {x:500, y:MAP_SIZE-500}) < 900*900) return true; if (getDistanceSq({x,y}, {x:MAP_SIZE-500, y:500}) < 900*900) return true;
+            if (distToSegment({x,y}, {x:0, y:1000}, {x:MAP_SIZE-1000, y:MAP_SIZE}) < 450*450) return true;
+            for (let key in PATHS) { let path = PATHS[key]; for (let i=0; i<path.length-1; i++) if (distToSegment({x,y}, path[i], path[i+1]) < 300*300) return true; }
+            return false;
+        }
+
+        class Entity {
+            constructor(x, y, radius, team, maxHp) { 
+                this.x = x; this.y = y; this.radius = radius; this.team = team; this.maxHp = maxHp; this.hp = maxHp; 
+                this.isDead = false; this.type = 'entity'; this.inBush = false; this.bushId = -1; this.revealTimer = 0; 
+            }
+            takeDamage(amount, attacker) {
+                if (this.isDead) return; let finalAmount = amount;
+                SoundManager.playHit(this.x, this.y);
+                if (attacker && attacker.team !== undefined && attacker.team !== TEAM_NEUTRAL && attacker.type === 'hero') finalAmount *= (1 + (teamBuffs[attacker.team].dragon * 0.15));
+                this.hp -= finalAmount; createFloatingText(this.x, this.y - this.radius, Math.floor(finalAmount), '#ff4757');
+                if (this.hp <= 0) { this.hp = 0; this.die(attacker); }
+            }
+            heal(amount) { if (this.isDead) return; const oldHp = this.hp; this.hp = Math.min(this.maxHp, this.hp + amount); if (this.hp - oldHp > 0 && frameCount % 30 === 0) createFloatingText(this.x, this.y - this.radius, `+${Math.floor(this.hp - oldHp)}`, '#2ecc71'); }
+            die(attacker) { this.isDead = true; if (this.type === 'hero' && attacker && attacker.type === 'hero' && this.team !== TEAM_NEUTRAL) { if (this.team === TEAM_BLUE) score.red++; else score.blue++; updateScoreUI(); } }
+            update() { 
+                this.bushId = getBushId(this.x, this.y); this.inBush = this.bushId !== -1; 
+                if (this.revealTimer > 0) this.revealTimer--;
+            }
+            draw(ctx) {} 
+            drawHealth(ctx) {
+                if (!isVisibleToPlayer(this)) return;
+                if (!this.isDead && this.hp < this.maxHp && this.type !== 'hero' || (this.type === 'hero' && !this.isPlayer)) {
+                    const barW = this.radius * 1.5; const barH = 8;
+                    ctx.save(); 
+                    let hZ = this.type === 'dragon' ? 150 : (this.type === 'monster' ? 100 : 130);
+                    ctx.translate(this.x, this.y - hZ * sinP); 
+                    if (this.inBush) ctx.globalAlpha = 0.6; // ブッシュ内ならヘルスバーも半透明
+                    ctx.fillStyle = '#111'; ctx.fillRect(-barW/2, -12, barW, barH);
+                    ctx.fillStyle = this.team === TEAM_BLUE ? '#00a0e9' : (this.team === TEAM_RED ? '#e74c3c' : '#f1c40f');
+                    ctx.fillRect(-barW/2, -12, barW * (this.hp / this.maxHp), barH);
+                    ctx.strokeStyle = '#000'; ctx.strokeRect(-barW/2, -12, barW, barH);
+                    ctx.restore();
+                }
+            }
+        }
+
+        class Unit extends Entity {
+            constructor(x, y, radius, team, maxHp, speed, damage, attackRange, attackSpeed) {
+                super(x, y, radius, team, maxHp); this.speed = speed; this.damage = damage; this.attackRange = attackRange; this.attackSpeed = attackSpeed; this.attackCooldown = 0; this.destX = x; this.destY = y; this.target = null; this.state = 'idle'; this.facingAngle = 0;
+            }
+            setDestination(x, y) { this.destX = Math.max(0, Math.min(MAP_SIZE, x)); this.destY = Math.max(0, Math.min(MAP_SIZE, y)); this.state = 'moving'; }
+            findNearestEnemy(range) {
+                let nearest = null; let minDist = range * range;
+                for (let e of entities) {
+                    if (e.team === this.team || e.isDead || e.team === TEAM_NEUTRAL) continue;
+                    
+                    // AI視界チェック
+                    let canSee = true;
+                    if (e.inBush && e.revealTimer <= 0) {
+                        canSee = false;
+                        if (this.bushId === e.bushId) canSee = true;
+                        else {
+                            for (let ally of entities) {
+                                if (ally.team === this.team && ally.bushId === e.bushId && !ally.isDead) { canSee = true; break; }
+                            }
+                        }
+                    }
+                    if (!canSee) continue;
+
+                    const distSq = getDistanceSq(this, e); 
+                    if (distSq < minDist) { minDist = distSq; nearest = e; } 
+                }
+                return nearest;
+            }
+            attack(target) {
+                if (this.attackCooldown <= 0) {
+                    this.facingAngle = angleBetween(this, target);
+                    this.revealTimer = FPS * 2; // 攻撃すると2秒間姿が見える
+                    projectiles.push(new Projectile(this.x, this.y, target, this.damage, this.team, this.type === 'structure'));
+                    this.attackCooldown = Math.floor(FPS / this.attackSpeed);
+                    if(this.type === 'structure') SoundManager.playTower(this.x, this.y); 
+                    else SoundManager.playAttack(this.x, this.y, this.champData ? this.champData.type : 'melee');
+                    createParticles(this.x + Math.cos(this.facingAngle)*this.radius, this.y + Math.sin(this.facingAngle)*this.radius, '#f1c40f', 3, this.facingAngle);
+                }
+            }
+            applyCollisions() {
+                for (let e of entities) {
+                    if (e !== this && !e.isDead && e.type !== 'structure') {
+                        const dist = getDistance(this, e); const minDist = this.radius + e.radius;
+                        if (dist < minDist && dist > 0) { const overlap = minDist - dist; const angle = angleBetween(e, this); this.x += Math.cos(angle) * overlap * 0.3; this.y += Math.sin(angle) * overlap * 0.3; }
+                    }
+                }
+                for (let obs of OBSTACLES) {
+                    let tX = this.x < obs.x ? obs.x : (this.x > obs.x + obs.w ? obs.x + obs.w : this.x);
+                    let tY = this.y < obs.y ? obs.y : (this.y > obs.y + obs.h ? obs.y + obs.h : this.y);
+                    let dX = this.x - tX, dY = this.y - tY, dist = Math.hypot(dX, dY);
+                    if (dist < this.radius) { 
+                        let ov = this.radius - dist; 
+                        if (dist === 0) { 
+                            let left = this.x - obs.x; let right = (obs.x + obs.w) - this.x;
+                            let top = this.y - obs.y; let bottom = (obs.y + obs.h) - this.y;
+                            let min = Math.min(left, right, top, bottom);
+                            if (min === left) this.x -= left + 1; else if (min === right) this.x += right + 1; else if (min === top) this.y -= top + 1; else this.y += bottom + 1;
+                        } else { this.x += (dX / dist) * ov; this.y += (dY / dist) * ov; } 
+                    }
+                }
+                this.x = Math.max(this.radius, Math.min(MAP_SIZE - this.radius, this.x)); this.y = Math.max(this.radius, Math.min(MAP_SIZE - this.radius, this.y));
+            }
+        }
+
+        class Champion extends Unit {
+            constructor(x, y, team, isPlayer, champData, assignedRole) {
+                super(x, y, 48, team, champData.hp, champData.speed, champData.damage, champData.range, champData.attackSpeed);
+                this.type = 'hero'; this.isPlayer = isPlayer; this.champData = champData; this.role = assignedRole;
+                this.spawnX = x; this.spawnY = y; this.respawnTimer = 0; this.respawnTimeMax = FPS * 10;
+                this.ultCooldownMax = champData.skillCdMax; this.ultCooldown = 0;
+                this.isRecalling = false; this.recallTimer = 0; this.recallTimeMax = FPS * 4;
+            }
+            update() {
+                super.update();
+                if (this.isDead) {
+                    this.respawnTimer--;
+                    if (this.respawnTimer <= 0) { this.isDead = false; this.hp = this.maxHp; this.x = this.spawnX; this.y = this.spawnY; this.isRecalling = false; this.state = 'idle'; }
+                    return;
+                }
+                if (this.attackCooldown > 0) this.attackCooldown--; if (this.ultCooldown > 0) this.ultCooldown--;
+                if (this.champData.updateSkill) this.champData.updateSkill(this);
+                if (getDistanceSq(this, {x: this.spawnX, y: this.spawnY}) < 500*500) this.heal(8);
+                if (this.isPlayer) this.updatePlayer(); else this.updateAI();
+                this.applyCollisions();
+            }
+            updatePlayer() {
+                let vx = 0; let vy = 0;
+                if (!this.isRecalling && !this.spinTimer) { if (keys['KeyW']) vy -= this.speed; if (keys['KeyS']) vy += this.speed; if (keys['KeyA']) vx -= this.speed; if (keys['KeyD']) vx += this.speed; }
+                if (vx !== 0 || vy !== 0) {
+                    const l = Math.hypot(vx, vy); vx = (vx / l) * this.speed; vy = (vy / l) * this.speed;
+                    this.x += vx; this.y += vy;
+                    if (!this.spinTimer) this.facingAngle = Math.atan2(vy, vx);
+                    if (this.isRecalling) this.cancelRecall();
+                    this.state = 'moving';
+                } else this.state = 'idle';
+
+                if (keys['KeyB'] && !this.isRecalling) { this.isRecalling = true; this.recallTimer = 0; }
+                if (this.isRecalling) {
+                    this.recallTimer++; if (frameCount % 10 === 0) createParticles(this.x, this.y, '#00a0e9', 2, -Math.PI/2, 2);
+                    if (this.recallTimer >= this.recallTimeMax) { this.x = this.spawnX; this.y = this.spawnY; this.hp = this.maxHp; this.cancelRecall(); createParticles(this.x, this.y, '#00a0e9', 40); }
+                }
+
+                const twX = mousePos.x + camera.x; const twY = mousePos.y + camera.y;
+                if (keys['Space'] && this.attackCooldown <= 0 && !this.isRecalling) {
+                    this.revealTimer = FPS * 2;
+                    let target = this.findNearestEnemy(this.attackRange + 50);
+                    if (target) { this.facingAngle = angleBetween(this, target); projectiles.push(new Projectile(this.x, this.y, target, this.damage, this.team, false, true)); }
+                    else { this.facingAngle = Math.atan2(twY - this.y, twX - this.x); projectiles.push(new Projectile(this.x, this.y, {x: twX, y: twY, radius:0}, this.damage, this.team, false, true)); }
+                    this.attackCooldown = Math.floor(FPS / this.attackSpeed); SoundManager.playAttack(this.x, this.y, this.champData.type);
+                    createParticles(this.x + Math.cos(this.facingAngle)*this.radius, this.y + Math.sin(this.facingAngle)*this.radius, '#f1c40f', 5, this.facingAngle);
+                }
+                if (keys['KeyQ'] && this.ultCooldown <= 0 && !this.isRecalling) { this.revealTimer = FPS * 2; this.ultCooldown = this.ultCooldownMax; if(!this.spinTimer) this.facingAngle = Math.atan2(twY - this.y, twX - this.x); this.champData.useSkill(this, twX, twY); }
+            }
+            updateAI() {
+                if (frameCount % 15 === 0) { 
+                    if (this.hp < this.maxHp * 0.25) this.setDestination(this.spawnX, this.spawnY);
+                    else {
+                        let enemy = this.findNearestEnemy(this.champData.range * 1.5);
+                        if (enemy) {
+                            if (getDistance(this, enemy) < this.champData.range * 0.8 && this.champData.type === 'ranged') this.setDestination(this.x + (this.x - enemy.x), this.y + (this.y - enemy.y));
+                            else this.setDestination(enemy.x, enemy.y);
+                            if (this.ultCooldown <= 0 && getDistance(this, enemy) <= this.champData.range * 1.2) { this.revealTimer = FPS * 2; this.ultCooldown = this.ultCooldownMax; this.facingAngle = angleBetween(this, enemy); this.champData.useSkill(this, enemy.x, enemy.y); }
+                        } else {
+                            let pathKey = 'mid'; if (this.role === 'Top') pathKey = 'top'; else if (this.role === 'ADC' || this.role === 'Support') pathKey = 'bot'; else if (this.role === 'Jungle') { let jgPos = this.team === TEAM_BLUE ? {x: 1200, y: MAP_SIZE-1200} : {x: MAP_SIZE-1200, y: 1200}; this.setDestination(jgPos.x + (Math.random()-0.5)*1200, jgPos.y + (Math.random()-0.5)*1200); return; }
+                            const path = PATHS[pathKey]; let targetWaypoint = this.team === TEAM_BLUE ? path[path.length - 1] : path[0]; const midPoint = path[1];
+                            if (this.team === TEAM_BLUE && this.y > midPoint.y + 150 && this.x < midPoint.x - 150) targetWaypoint = midPoint; else if (this.team === TEAM_RED && this.y < midPoint.y - 150 && this.x > midPoint.x + 150) targetWaypoint = midPoint;
+                            this.setDestination(targetWaypoint.x + (Math.random()-0.5)*150, targetWaypoint.y + (Math.random()-0.5)*150);
+                        }
+                    }
+                }
+                if (this.state === 'moving' && !this.spinTimer) {
+                    const dToD = Math.hypot(this.destX - this.x, this.destY - this.y);
+                    if (dToD > this.speed) { this.facingAngle = Math.atan2(this.destY - this.y, this.destX - this.x); this.x += Math.cos(this.facingAngle) * this.speed; this.y += Math.sin(this.facingAngle) * this.speed; } else this.state = 'idle';
+                }
+                if (!this.target || this.target.isDead || getDistance(this, this.target) > this.attackRange * 1.2) this.target = this.findNearestEnemy(this.attackRange);
+                if (this.target && getDistance(this, this.target) <= this.attackRange) this.attack(this.target);
+            }
+            cancelRecall() { this.isRecalling = false; this.recallTimer = 0; }
+            takeDamage(amount, attacker) { super.takeDamage(amount, attacker); if (this.isRecalling) this.cancelRecall(); }
+            die(attacker) { super.die(attacker); this.cancelRecall(); this.respawnTimer = this.respawnTimeMax; createParticles(this.x, this.y, '#f1c40f', 60); }
+
+            draw(ctx) {
+                if (!isVisibleToPlayer(this)) return;
+                if (this.isDead) {
+                    ctx.save(); ctx.translate(this.x, this.y);
+                    if (!this.isPlayer) {
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; ctx.font = 'bold 24px Cinzel'; ctx.textAlign = 'center'; ctx.fillText(`${Math.ceil(this.respawnTimer/FPS)}`, 0, -40);
+                    }
+                    ctx.fillStyle = '#7f8c8d'; ctx.fillRect(-15, -30, 30, 45); ctx.fillRect(-22, -10, 44, 12);
+                    ctx.restore(); return;
+                }
+                
+                if (this.isPlayer) {
+                    ctx.save(); ctx.translate(this.x, this.y);
+                    ctx.beginPath(); ctx.ellipse(0, 0, this.attackRange, this.attackRange*cosP, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.02)'; ctx.fill(); ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)'; ctx.stroke();
+                    if (this.isRecalling) { ctx.rotate(frameCount * 0.05); ctx.beginPath(); ctx.ellipse(0, 0, this.radius + 40, (this.radius+40)*cosP, 0, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(0, 160, 233, 0.8)'; ctx.lineWidth = 5; ctx.setLineDash([20, 20]); ctx.stroke(); }
+                    ctx.restore();
+                }
+
+                ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.ellipse(this.x, this.y, 30, 15, 0, 0, Math.PI*2); ctx.fill();
+                
+                draw3DParts(ctx, this, this.champData.getParts(this));
+            }
+        }
+
+        class Minion extends Unit {
+            constructor(x, y, team, lane) { super(x, y, 20, team, 450, 2.5, 25, 200, 1.0); this.type = 'minion'; this.lane = lane; this.path = [...PATHS[lane]]; if (this.team === TEAM_RED) this.path.reverse(); this.currentPathIndex = 1; if (this.path[this.currentPathIndex]) this.setDestination(this.path[this.currentPathIndex].x, this.path[this.currentPathIndex].y); }
+            update() {
+                super.update(); if (this.isDead) return;
+                let enemy = this.findNearestEnemy(500);
+                if (enemy) { this.target = enemy; if (getDistance(this, enemy) > this.attackRange * 0.8) this.setDestination(enemy.x, enemy.y); } else { this.target = null; if (this.state === 'idle' || this.state === 'moving') { if (this.path[this.currentPathIndex] && getDistance(this, this.path[this.currentPathIndex]) < 100) this.currentPathIndex++; if (this.currentPathIndex < this.path.length) { const tp = this.path[this.currentPathIndex]; this.setDestination(tp.x + (Math.random() - 0.5) * 80, tp.y + (Math.random() - 0.5) * 80); } else { const enemyBase = this.path[this.path.length - 1]; this.setDestination(enemyBase.x + (Math.random()-0.5)*250, enemyBase.y + (Math.random()-0.5)*250); } } }
+                if (this.state === 'moving') { const dToD = Math.hypot(this.destX - this.x, this.destY - this.y); if (dToD > this.speed) { this.facingAngle = Math.atan2(this.destY - this.y, this.destX - this.x); this.x += Math.cos(this.facingAngle) * this.speed; this.y += Math.sin(this.facingAngle) * this.speed; } }
+                if (this.target && getDistance(this, this.target) <= this.attackRange) this.attack(this.target);
+                this.applyCollisions();
+            }
+            draw(ctx) {
+                if (!isVisibleToPlayer(this)) return;
+                if (this.isDead) return;
+                ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(this.x, this.y, 25, 12.5, 0, 0, Math.PI*2); ctx.fill();
+                const c = this.team === TEAM_BLUE ? '#00a0e9' : '#e74c3c';
+                const anim = (this.state === 'moving') ? Math.sin(frameCount * 0.2) : 0;
+                let parts = [
+                    { x: -6, y: anim*10, z: 12, r: 4, h: 24, color: '#1e2328', type: 'cylinder' },
+                    { x: 6, y: -anim*10, z: 12, r: 4, h: 24, color: '#1e2328', type: 'cylinder' },
+                    { x: 0, y: 0, z: 36, r: 12, h: 24, color: c, type: 'cylinder' },
+                    { x: 0, y: 0, z: 55, type: 'path', color: c, rot: this.facingAngle, cmds: [['M',-10,0],['Q',0,20,10,0],['L',0,-15]]}, 
+                    { x: 0, y: 0, z: 52, r: 6, color: '#010a13', type: 'sphere' }, 
+                    { x: 15, y: 0, z: 36, w: 4, h: 50, color: '#a09b8c', type: 'box', rot: Math.PI/6 } 
+                ];
+                draw3DParts(ctx, this, parts);
+            }
+        }
+
+        class JungleMonster extends Unit {
+            constructor(x, y, radius, maxHp, speed, damage, attackRange, attackSpeed) { super(x, y, radius, TEAM_NEUTRAL, maxHp, speed, damage, attackRange, attackSpeed); this.type = 'monster'; this.campX = x; this.campY = y; this.leashRange = 600; this.state = 'idle'; }
+            takeDamage(amount, attacker) { super.takeDamage(amount, attacker); if (this.state === 'idle' || this.state === 'returning') { this.state = 'aggro'; this.target = attacker; } }
+            update() {
+                super.update(); if (this.isDead) return; if (this.attackCooldown > 0) this.attackCooldown--;
+                const distFromCamp = Math.hypot(this.x - this.campX, this.y - this.campY);
+                if (this.state === 'aggro') { if (distFromCamp > this.leashRange || !this.target || this.target.isDead) { this.state = 'returning'; this.target = null; } else { const distToTarget = getDistance(this, this.target); if (distToTarget <= this.attackRange) { this.attack(this.target); } else { this.facingAngle = angleBetween(this, this.target); this.x += Math.cos(this.facingAngle) * this.speed; this.y += Math.sin(this.facingAngle) * this.speed; } } } else if (this.state === 'returning') { this.heal(30); if (distFromCamp < 10) { this.x = this.campX; this.y = this.campY; this.state = 'idle'; this.hp = this.maxHp; } else { this.facingAngle = Math.atan2(this.campY - this.y, this.campX - this.x); this.x += Math.cos(this.facingAngle) * this.speed * 1.5; this.y += Math.sin(this.facingAngle) * this.speed * 1.5; } }
+                this.applyCollisions();
+            }
+            draw(ctx) {
+                if (!isVisibleToPlayer(this)) return;
+                if (this.isDead) return;
+                ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.ellipse(this.x, this.y, 45, 22.5, 0, 0, Math.PI*2); ctx.fill();
+                const anim = (this.state === 'moving' || this.state === 'returning') ? Math.sin(frameCount * 0.15) : 0;
+                let parts = [
+                    { x: -18, y: anim*15, z: 25, r: 14, h: 50, color: '#3c3c41', type: 'cylinder' },
+                    { x: 18, y: -anim*15, z: 25, r: 14, h: 50, color: '#3c3c41', type: 'cylinder' },
+                    { x: 0, y: 0, z: 75, r: 40, color: '#785a28', type: 'sphere' }, 
+                    { x: 0, y: 18, z: 75, r: 8, color: '#00a0e9', type: 'sphere' }, 
+                    { x: -40, y: -anim*15, z: 60, r: 15, color: '#3c3c41', type: 'sphere' },
+                    { x: 40, y: anim*15, z: 60, r: 15, color: '#3c3c41', type: 'sphere' }
+                ];
+                draw3DParts(ctx, this, parts);
+            }
+        }
+
+        class Dragon extends JungleMonster {
+            constructor(x, y) { super(x, y, 140, 6000, 1.5, 150, 400, 0.8); this.type = 'dragon'; this.respawnTimeMax = FPS * 60; this.respawnTimer = 0; }
+            update() { if (this.isDead) { this.respawnTimer--; if (this.respawnTimer <= 0) { this.isDead = false; this.hp = this.maxHp; this.x = this.campX; this.y = this.campY; this.state = 'idle'; createParticles(this.x, this.y, '#e74c3c', 200, null, 6); } return; } super.update(); }
+            die(attacker) {
+                super.die(attacker); this.respawnTimer = this.respawnTimeMax; createParticles(this.x, this.y, '#e74c3c', 400, null, 5);
+                if (attacker && attacker.team !== undefined && attacker.team !== TEAM_NEUTRAL) {
+                    teamBuffs[attacker.team].dragon++; updateScoreUI(); const teamColorStr = attacker.team === TEAM_BLUE ? 'BLUE' : 'RED'; const colorCode = attacker.team === TEAM_BLUE ? '#00a0e9' : '#e74c3c';
+                    showAnnouncement(`${teamColorStr} TEAM KILLED THE DRAGON!`, colorCode);
+                    entities.forEach(e => { if(e.team === attacker.team && e.type === 'hero' && !e.isDead) { e.heal(500); createParticles(e.x, e.y, '#e74c3c', 100); } });
+                }
+            }
+            draw(ctx) {
+                if (!isVisibleToPlayer(this)) return;
+                if (this.isDead) return;
+                ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.ellipse(this.x, this.y, 80, 40, 0, 0, Math.PI*2); ctx.fill();
+                const flap = Math.sin(frameCount * 0.08) * 20;
+                let parts = [
+                    { x: 0, y: 0, z: 100, r: 70, color: '#8e2800', type: 'sphere' }, 
+                    { x: 0, y: 50, z: 140, r: 35, color: '#b71c1c', type: 'sphere' }, 
+                    { x: -50, y: -15, z: 100 + flap*2, type:'path', color: '#d84315', rot: -Math.PI/4, cmds: [['M',0,0],['Q',-60,20,-80,80],['L',-40,80],['L',0,40]] }, 
+                    { x: 50, y: -15, z: 100 + flap*2, type:'path', color: '#d84315', rot: Math.PI/4, cmds: [['M',0,0],['Q',60,20,80,80],['L',40,80],['L',0,40]] }, 
+                    { x: 0, y: -70, z: 60, r: 20, color: '#8e2800', type: 'sphere' }, 
+                    { x: 0, y: 65, z: 155, r: 10, color: '#f1c40f', type: 'sphere' } 
+                ];
+                draw3DParts(ctx, this, parts);
+            }
+        }
+
+        class Structure extends Unit {
+            constructor(x, y, team, isBase = false) { super(x, y, isBase ? 160 : 100, team, isBase ? 6000 : 3000, 0, isBase ? 280 : 200, 500, 1.0); this.type = 'structure'; this.isBase = isBase; }
+            findTarget() {
+                let nMinion = null, minDistM = this.attackRange**2; let nHero = null, minDistH = this.attackRange**2;
+                for (let e of entities) {
+                    // タワーはステルスを見破る
+                    if (e.team !== this.team && !e.isDead && e.type !== 'structure' && e.team !== TEAM_NEUTRAL) {
+                        const distSq = getDistanceSq(this, e);
+                        if (distSq <= this.attackRange**2) { if (e.type === 'minion' && distSq < minDistM) { minDistM = distSq; nMinion = e; } else if (e.type === 'hero' && distSq < minDistH) { minDistH = distSq; nHero = e; } }
+                    }
+                }
+                return nMinion || nHero || null;
+            }
+            update() {
+                if (this.isDead) return; if (this.attackCooldown > 0) this.attackCooldown--;
+                if (!this.target || this.target.isDead || getDistanceSq(this, this.target) > this.attackRange**2) this.target = this.findTarget();
+                if (this.target && this.attackCooldown <= 0) {
+                    this.facingAngle = angleBetween(this, this.target);
+                    let p = new Projectile(this.x, this.y, this.target, this.damage, this.team, true);
+                    p.startZ = this.isBase ? 200 : 280; projectiles.push(p);
+                    this.attackCooldown = Math.floor(FPS / this.attackSpeed); SoundManager.playTower(this.x, this.y); createParticles(this.x, this.y - (this.isBase?200:280)*sinP, this.team === TEAM_BLUE ? '#00a0e9' : '#e74c3c', 20);
+                }
+            }
+            die(attacker) { super.die(attacker); createParticles(this.x, this.y, '#e17055', 200); if (this.isBase) endGame(this.team === TEAM_BLUE ? TEAM_RED : TEAM_BLUE); }
+            draw(ctx) {
+                ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.ellipse(this.x, this.y, this.radius, this.radius*0.5, 0, 0, Math.PI*2); ctx.fill();
+                if (this.isDead) { ctx.fillStyle = '#1e2328'; ctx.beginPath(); ctx.ellipse(this.x, this.y, this.radius, this.radius*0.5, 0, 0, Math.PI * 2); ctx.fill(); return; }
+                const c = this.team === TEAM_BLUE ? '#00a0e9' : '#e74c3c';
+                let parts = [];
+                if (this.isBase) {
+                    parts.push({ x: 0, y: 0, z: 70, r: 150, h: 140, color: '#101418', type: 'cylinder' });
+                    parts.push({ x: 0, y: 0, z: 200, r: 80, h: 80, color: c, type: 'crystal' }); 
+                } else {
+                    parts.push({ x: 0, y: 0, z: 70, r: 85, h: 140, color: '#1e2328', type: 'cylinder' });
+                    parts.push({ x: 0, y: 0, z: 180, r: 50, h: 110, color: '#3c3c41', type: 'cylinder' });
+                    parts.push({ x: 0, y: 0, z: 280 + Math.sin(frameCount*0.05)*10, r: 50, h: 80, color: c, type: 'crystal' }); 
+                }
+                draw3DParts(ctx, this, parts);
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, target, damage, team, isTower = false, isPlayer = false) {
+                this.x = x; this.y = y; this.startZ = 80; this.z = this.startZ; this.target = target; this.damage = damage; this.team = team;
+                this.speed = isTower ? 14 : 18; this.isTower = isTower; this.active = true; this.piercing = false; this.hitList = [];
+                if (target.radius === 0) { const a = Math.atan2(target.y - y, target.x - x); this.vx = Math.cos(a) * this.speed; this.vy = Math.sin(a) * this.speed; this.homing = false; this.maxDist = 1200; this.travelled = 0; } else { this.homing = true; }
+                this.size = isTower ? 30 : (isPlayer ? 22 : 14); this.color = this.team === TEAM_BLUE ? '#00a0e9' : '#e74c3c';
+            }
+            update() {
+                if (!this.active) return;
+                if (this.homing) {
+                    if (this.target.isDead) { this.active = false; return; }
+                    const a = angleBetween(this, this.target); this.x += Math.cos(a) * this.speed; this.y += Math.sin(a) * this.speed;
+                    if(this.isTower) { this.z = this.startZ - (this.startZ - 40) * (Math.min(1, getDistance(this, this.target)/800)); }
+                    
+                    if (getDistance(this, this.target) < this.speed + this.target.radius) { this.target.takeDamage(this.damage, {team: this.team, type: 'hero'}); this.active = false; createParticles(this.x, this.y - this.z*sinP, this.color, 12); }
+                } else {
+                    this.x += this.vx; this.y += this.vy; this.travelled += this.speed;
+                    if (this.travelled > this.maxDist) { this.active = false; return; }
+                    for (let e of entities) {
+                        if (e.team !== this.team && !e.isDead && e.type !== 'structure') {
+                            if (getDistance(this, e) < e.radius + this.size + 20) {
+                                if (this.piercing) { if (!this.hitList.includes(e)) { e.takeDamage(this.damage, {team: this.team, type: 'hero'}); this.hitList.push(e); createParticles(this.x, this.y - this.z*sinP, this.color, 12); } }
+                                else { e.takeDamage(this.damage, {team: this.team, type: 'hero'}); this.active = false; createParticles(this.x, this.y - this.z*sinP, this.color, 12); break; }
+                            }
+                        }
+                    }
+                }
+                if(frameCount % 2 === 0) particles.push(new Particle(this.x, this.y - this.z*sinP, this.color, 4, 0, 0, 0.1));
+            }
+            draw(ctx) {} 
+        }
+
+        class Particle {
+            constructor(x, y, color, size = null, angle = null, speedMod = 1) {
+                this.x = x; this.y = y; this.color = color;
+                const a = angle !== null ? angle + (Math.random() - 0.5) * 0.5 : Math.random() * Math.PI * 2;
+                const speed = (Math.random() * 5 + 2) * speedMod; this.vx = Math.cos(a) * speed; this.vy = Math.sin(a) * speed;
+                this.life = 1.0; this.decay = Math.random() * 0.05 + 0.02; this.size = size || (Math.random() * 5 + 3);
+            }
+            update() { this.x += this.vx; this.y += this.vy; this.life -= this.decay; }
+            draw(ctx) { if (this.life <= 0) return; ctx.globalAlpha = this.life; ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1.0; }
+        }
+        
+        class FloatingText {
+            constructor(x, y, text, color) { this.x = x + (Math.random() - 0.5)*40; this.y = y; this.text = text; this.color = color; this.life = 1.0; this.vy = -2.5; }
+            update() { this.y += this.vy; this.life -= 0.02; }
+            draw(ctx) { if(this.life <= 0) return; ctx.globalAlpha = this.life; ctx.fillStyle = this.color; ctx.font = 'bold 28px Arial'; ctx.textAlign = 'center'; ctx.strokeStyle = '#000'; ctx.lineWidth = 5; ctx.strokeText(this.text, this.x, this.y); ctx.fillText(this.text, this.x, this.y); ctx.globalAlpha = 1.0; }
+        }
+        function createParticles(x, y, color, count, angle = null, speedMod = 1) { for (let i = 0; i < count; i++) particles.push(new Particle(x, y, color, null, angle, speedMod)); }
+        function createFloatingText(x, y, text, color) { floatingTexts.push(new FloatingText(x, y, text, color)); }
+
+        // ==========================================
+        // ゲーム進行・初期化
+        // ==========================================
+        let selectedChampKey = null; let countdownTimer = null; let countdownValue = 3;
+
+        function initChampSelect() {
+            const grid = document.getElementById('champ-grid'); const lockInBtn = document.getElementById('lock-in-btn'); const countdownDisplay = document.getElementById('countdown-display');
+            Object.keys(CHAMPIONS).forEach(key => {
+                const champ = CHAMPIONS[key]; const card = document.createElement('div'); card.className = 'champ-card';
+                card.innerHTML = `<div class="champ-icon-ph">${champ.name.substring(0,2).toUpperCase()}</div><div class="champ-name">${champ.name}</div><div class="champ-role">${champ.role}</div>`;
+                card.onclick = () => {
+                    document.querySelectorAll('.champ-card').forEach(c => c.classList.remove('selected')); card.classList.add('selected'); selectedChampKey = key;
+                    if (countdownTimer) clearInterval(countdownTimer); countdownValue = 3;
+                    lockInBtn.innerText = `START NOW`; lockInBtn.style.color = '#f1c40f'; lockInBtn.style.borderColor = '#f1c40f'; lockInBtn.disabled = false;
+                    countdownDisplay.style.display = 'block'; countdownDisplay.innerText = countdownValue; countdownDisplay.style.animation = 'none'; void countdownDisplay.offsetWidth; countdownDisplay.style.animation = 'pulse 1s infinite';
+                    countdownTimer = setInterval(() => { countdownValue--; if (countdownValue > 0) { countdownDisplay.innerText = countdownValue; } else { clearInterval(countdownTimer); startGame(); } }, 1000);
+                };
+                grid.appendChild(card);
+            });
+            lockInBtn.onclick = () => { if(selectedChampKey && countdownTimer) { clearInterval(countdownTimer); startGame(); } };
+        }
+
+        function startGame() { SoundManager.init(); document.getElementById('champ-select').style.display = 'none'; document.getElementById('ui-layer').style.display = 'block'; initGame(selectedChampKey); }
+
+        function getBalancedTeam(preSelectedRole = null, excludePlayerKey = null) {
+            const roles = ['Top', 'Jungle', 'Mid', 'ADC', 'Support']; let teamKeys = []; let neededRoles = roles.filter(r => r !== preSelectedRole); let usedKeys = excludePlayerKey ? [excludePlayerKey] : []; 
+            neededRoles.forEach(role => {
+                let available = Object.keys(CHAMPIONS).filter(k => CHAMPIONS[k].role === role && !usedKeys.includes(k));
+                if(available.length === 0) available = Object.keys(CHAMPIONS).filter(k => !usedKeys.includes(k)); 
+                let picked = available[Math.floor(Math.random() * available.length)]; teamKeys.push(picked); usedKeys.push(picked);
+            }); return teamKeys;
+        }
+
+        function initGame(playerKey) {
+            entities = []; projectiles = []; particles = []; floatingTexts = []; score = { blue: 0, red: 0 }; gameTimeSeconds = 0; gameOver = false; teamBuffs = { 0: { dragon: 0 }, 1: { dragon: 0 } }; updateScoreUI();
+            TREES.length = 0; for (let i = 0; i < 1500; i++) { let tx = Math.random() * MAP_SIZE; let ty = Math.random() * MAP_SIZE; if (!isWalkable(tx, ty)) TREES.push({ x: tx, y: ty, s: Math.random() * 40 + 40, type: 'tree' }); }
+
+            const blueBase = {x: 500, y: MAP_SIZE - 500}; const redBase = {x: MAP_SIZE - 500, y: 500};
+            entities.push(new Structure(blueBase.x, blueBase.y, TEAM_BLUE, true)); entities.push(new Structure(redBase.x, redBase.y, TEAM_RED, true));
+            entities.push(new Structure(1500, MAP_SIZE - 1500, TEAM_BLUE)); entities.push(new Structure(MAP_SIZE - 1500, 1500, TEAM_RED));
+            entities.push(new Structure(500, MAP_SIZE/2, TEAM_BLUE)); entities.push(new Structure(MAP_SIZE/2, 500, TEAM_RED));
+            entities.push(new Structure(MAP_SIZE/2, MAP_SIZE - 500, TEAM_BLUE)); entities.push(new Structure(MAP_SIZE - 500, MAP_SIZE/2, TEAM_RED));
+
+            const pChamp = CHAMPIONS[playerKey]; player = new Champion(blueBase.x + 150, blueBase.y - 150, TEAM_BLUE, true, pChamp, pChamp.role); entities.push(player);
+            document.getElementById('player-champ-name').innerText = pChamp.name.toUpperCase(); document.getElementById('ui-skill-key').innerText = pChamp.skillName.substring(0,3).toUpperCase();
+            document.getElementById('player-portrait').innerText = pChamp.name.substring(0,2).toUpperCase();
+            
+            let blueTeamKeys = getBalancedTeam(pChamp.role, playerKey); blueTeamKeys.forEach(k => entities.push(new Champion(blueBase.x + Math.random()*300, blueBase.y - Math.random()*300, TEAM_BLUE, false, CHAMPIONS[k], CHAMPIONS[k].role)));
+            let redTeamKeys = getBalancedTeam(null, null); redTeamKeys.forEach(k => entities.push(new Champion(redBase.x - Math.random()*300, redBase.y + Math.random()*300, TEAM_RED, false, CHAMPIONS[k], CHAMPIONS[k].role)));
+            
+            entities.push(new JungleMonster(1400, 1800, 75, 1500, 2.0, 50, 180, 1.0)); 
+            entities.push(new JungleMonster(2200, 3600, 75, 1500, 2.0, 50, 180, 1.0)); 
+            entities.push(new JungleMonster(3000, 1800, 75, 1500, 2.0, 50, 180, 1.0)); 
+            entities.push(new JungleMonster(3800, 1200, 75, 1500, 2.0, 50, 180, 1.0)); 
+            entities.push(new Dragon(3900, 3900));
+            
+            spawnMinions(); requestAnimationFrame(gameLoop);
+        }
+
+        function showAnnouncement(text, color) { const ann = document.getElementById('announcement'); ann.innerText = text; ann.style.color = color; ann.style.opacity = 1; announcementTimer = FPS * 5; }
+        function spawnMinions() { const lanes = ['top', 'mid', 'bot']; lanes.forEach(lane => { for(let i=0; i<3; i++) { setTimeout(() => { entities.push(new Minion(550, MAP_SIZE-550, TEAM_BLUE, lane)); entities.push(new Minion(MAP_SIZE-550, 550, TEAM_RED, lane)); }, i * 1500); } }); }
+        function updateScoreUI() { document.getElementById('blue-kills').innerText = score.blue; document.getElementById('red-kills').innerText = score.red; document.getElementById('blue-dragon').innerText = teamBuffs[TEAM_BLUE].dragon; document.getElementById('red-dragon').innerText = teamBuffs[TEAM_RED].dragon; }
+        function updateHUD() {
+            if (!player) return;
+            const hpF = document.getElementById('player-health-fill'); const hpP = Math.max(0, (player.hp / player.maxHp) * 100);
+            hpF.style.width = hpP + '%'; hpF.style.background = hpP < 30 ? '#e74c3c' : 'linear-gradient(0deg, #1d6e32, #2ecc71)';
+            document.getElementById('player-health-text').innerText = `${Math.floor(player.hp)} / ${player.maxHp}`;
+            document.getElementById('cd-attack').style.height = (player.attackCooldown / (FPS/player.champData.attackSpeed) * 100) + '%'; document.getElementById('cd-ult').style.height = (player.ultCooldown / player.ultCooldownMax * 100) + '%';
+            document.getElementById('stat-ad').innerText = Math.floor(player.damage * (1 + teamBuffs[TEAM_BLUE].dragon*0.15)); document.getElementById('stat-ap').innerText = '0'; document.getElementById('stat-as').innerText = player.attackSpeed.toFixed(2); document.getElementById('stat-ms').innerText = Math.floor(player.speed*100);
+            
+            const rc = document.getElementById('recall-bar-container'); if (player.isRecalling) { rc.style.display = 'block'; document.getElementById('recall-bar-fill').style.width = (player.recallTimer / player.recallTimeMax * 100) + '%'; } else rc.style.display = 'none';
+            
+            const respawnContainer = document.getElementById('respawn-timer-container');
+            if (player.isDead) { respawnContainer.style.display = 'block'; document.getElementById('respawn-timer-text').innerText = Math.ceil(player.respawnTimer / FPS); } 
+            else { respawnContainer.style.display = 'none'; }
+
+            if (frameCount % FPS === 0 && !gameOver) { gameTimeSeconds++; const m = Math.floor(gameTimeSeconds / 60).toString().padStart(2, '0'); const s = (gameTimeSeconds % 60).toString().padStart(2, '0'); document.getElementById('game-time').innerText = `${m}:${s}`; }
+        }
+        function endGame(wTeam) { gameOver = true; document.getElementById('game-over').style.display = 'block'; const goText = document.getElementById('game-over-text'); if (wTeam === TEAM_BLUE) { goText.innerText = 'VICTORY'; goText.style.color = '#c8aa6e'; } else { goText.innerText = 'DEFEAT'; goText.style.color = '#e74c3c'; } }
+
+        // ==========================================
+        // マップとZソート描画
+        // ==========================================
+        function initBackground() {
+            bgCanvasCache = document.createElement('canvas'); bgCanvasCache.width = MAP_SIZE; bgCanvasCache.height = MAP_SIZE; const bCtx = bgCanvasCache.getContext('2d');
+            bCtx.fillStyle = '#3a4e28'; bCtx.fillRect(0, 0, MAP_SIZE, MAP_SIZE); 
+            bCtx.fillStyle = '#2b505c'; bCtx.beginPath(); bCtx.moveTo(0, 0); bCtx.lineTo(1000, 0); bCtx.lineTo(MAP_SIZE, MAP_SIZE - 1000); bCtx.lineTo(MAP_SIZE, MAP_SIZE); bCtx.lineTo(MAP_SIZE - 1000, MAP_SIZE); bCtx.lineTo(0, 1000); bCtx.fill(); 
+            bCtx.lineCap = 'round'; bCtx.lineJoin = 'round'; bCtx.strokeStyle = '#5e4e3a'; bCtx.lineWidth = 300; drawAllPaths(bCtx); bCtx.strokeStyle = '#6e5f48'; bCtx.lineWidth = 220; drawAllPaths(bCtx); 
+            
+            bCtx.fillStyle = '#224024';
+            for (let b of BRUSHES) {
+                bCtx.beginPath(); bCtx.roundRect(b.x, b.y, b.w, b.h, 30); bCtx.fill();
+                bCtx.fillStyle = '#2c5430'; for(let i=0; i<(b.w*b.h)/250; i++) { bCtx.beginPath(); bCtx.arc(b.x + Math.random()*b.w, b.y + Math.random()*b.h, Math.random()*8+4, 0, Math.PI*2); bCtx.fill(); }
+                bCtx.fillStyle = '#224024';
+            }
+        }
+        function drawAllPaths(ctx) { ctx.beginPath(); ctx.moveTo(500, MAP_SIZE - 500); ctx.lineTo(MAP_SIZE - 500, 500); ctx.stroke(); ctx.beginPath(); ctx.moveTo(500, MAP_SIZE - 500); ctx.lineTo(500, 500); ctx.lineTo(MAP_SIZE - 500, 500); ctx.stroke(); ctx.beginPath(); ctx.moveTo(500, MAP_SIZE - 500); ctx.lineTo(MAP_SIZE - 500, MAP_SIZE - 500); ctx.lineTo(MAP_SIZE - 500, 500); ctx.stroke(); }
+        function drawBackground(ctx) {
+            if (!bgCanvasCache) initBackground(); ctx.drawImage(bgCanvasCache, 0, 0);
+            ctx.save(); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(1000, 0); ctx.lineTo(MAP_SIZE, MAP_SIZE - 1000); ctx.lineTo(MAP_SIZE, MAP_SIZE); ctx.lineTo(MAP_SIZE - 1000, MAP_SIZE); ctx.lineTo(0, 1000); ctx.clip();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)'; ctx.lineWidth = 2;
+            for(let i=0; i<20; i++) { let wo = (frameCount * 0.6 + i * 400) % (MAP_SIZE * 1.5); ctx.beginPath(); ctx.arc(wo - 600, wo - 600, 300 + Math.sin(frameCount*0.02 + i)*150, 0, Math.PI*2); ctx.stroke(); }
+            ctx.restore();
+            
+            entities.forEach(e => {
+                if (e.type === 'structure' && !e.isDead) {
+                    ctx.beginPath(); ctx.ellipse(e.x, e.y, e.attackRange, e.attackRange * cosP, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = e.team === TEAM_BLUE ? 'rgba(0, 160, 233, 0.05)' : 'rgba(231, 76, 60, 0.05)'; ctx.fill();
+                    ctx.strokeStyle = e.team === TEAM_BLUE ? 'rgba(0, 160, 233, 0.4)' : 'rgba(231, 76, 60, 0.4)'; ctx.lineWidth = 4; ctx.stroke();
+                }
+            });
+        }
+        
+        function draw3DTree(ctx, tree) {
+            const h = tree.s * 1.8;
+            ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.ellipse(tree.x, tree.y, tree.s*0.8, tree.s*0.4, 0, 0, Math.PI*2); ctx.fill(); 
+            ctx.fillStyle = '#3e2723'; ctx.fillRect(tree.x - tree.s*0.15, tree.y - h*sinP, tree.s*0.3, h*sinP); 
+            const grad = ctx.createRadialGradient(tree.x - tree.s*0.3, tree.y - h*sinP - tree.s*0.3, 0, tree.x, tree.y - h*sinP, tree.s); grad.addColorStop(0, '#2e7d32'); grad.addColorStop(1, '#1b5e20');
+            ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(tree.x, tree.y - h*sinP, tree.s, 0, Math.PI*2); ctx.fill(); 
+            ctx.strokeStyle = '#1b5e20'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(tree.x, tree.y - h*sinP, tree.s*0.8, 0, Math.PI, true); ctx.stroke();
+        }
+
+        function draw3DObstacle(ctx, obs) {
+            const h = 40; // 視界を遮らない低さ
+            const drawH = h * sinP;
+            const topY = obs.y - drawH;
+            
+            // ベースカラー（石垣の質感）
+            ctx.fillStyle = '#546e7a'; ctx.strokeStyle = '#263238'; ctx.lineWidth = 1.5;
+            
+            // 手前側面
+            ctx.beginPath(); ctx.moveTo(obs.x, obs.y + obs.h); ctx.lineTo(obs.x + obs.w, obs.y + obs.h); ctx.lineTo(obs.x + obs.w, topY + obs.h); ctx.lineTo(obs.x, topY + obs.h); ctx.fill(); ctx.stroke();
+            
+            // 手前側面の石垣風の目地（レンガ積み）
+            ctx.beginPath();
+            ctx.moveTo(obs.x, obs.y + obs.h - drawH/2); ctx.lineTo(obs.x + obs.w, obs.y + obs.h - drawH/2);
+            for(let i=0; i<obs.w; i+=40) {
+                ctx.moveTo(obs.x + i, obs.y + obs.h); ctx.lineTo(obs.x + i, obs.y + obs.h - drawH/2);
+                if (obs.x + i + 20 < obs.x + obs.w) {
+                    ctx.moveTo(obs.x + i + 20, obs.y + obs.h - drawH/2); ctx.lineTo(obs.x + i + 20, topY + obs.h);
+                }
+            }
+            ctx.stroke();
+            
+            // 右側面（影側）
+            ctx.fillStyle = '#37474f';
+            ctx.beginPath(); ctx.moveTo(obs.x + obs.w, obs.y + obs.h); ctx.lineTo(obs.x + obs.w, obs.y); ctx.lineTo(obs.x + obs.w, topY); ctx.lineTo(obs.x + obs.w, topY + obs.h); ctx.fill(); ctx.stroke();
+            
+            // 右側面の石垣風の目地
+            ctx.beginPath();
+            ctx.moveTo(obs.x + obs.w, obs.y + obs.h - drawH/2); ctx.lineTo(obs.x + obs.w, topY + obs.h - drawH/2);
+            for(let i=0; i<obs.h; i+=40) {
+                let currentY = obs.y + obs.h - i;
+                ctx.moveTo(obs.x + obs.w, currentY); ctx.lineTo(obs.x + obs.w, currentY - drawH/2);
+                if (currentY - 20 > obs.y) {
+                    ctx.moveTo(obs.x + obs.w, currentY - 20 - drawH/2); ctx.lineTo(obs.x + obs.w, currentY - 20 - drawH);
+                }
+            }
+            ctx.stroke();
+            
+            // 上面（石のブロックの区切り）
+            ctx.fillStyle = '#607d8b'; 
+            ctx.fillRect(obs.x, topY, obs.w, obs.h); 
+            ctx.strokeRect(obs.x, topY, obs.w, obs.h);
+            
+            ctx.beginPath();
+            for (let i = 40; i < obs.w; i += 40) {
+                ctx.moveTo(obs.x + i, topY); ctx.lineTo(obs.x + i, topY + obs.h);
+            }
+            for (let i = 40; i < obs.h; i += 40) {
+                ctx.moveTo(obs.x, topY + i); ctx.lineTo(obs.x + obs.w, topY + i);
+            }
+            ctx.stroke();
+        }
+
+        function drawMinimap() {
+            minimapCtx.clearRect(0, 0, minimapCanvas.width, minimapCanvas.height); minimapCtx.fillStyle = '#010a13'; minimapCtx.fillRect(0, 0, minimapCanvas.width, minimapCanvas.height);
+            minimapCtx.fillStyle = '#102535'; minimapCtx.beginPath(); minimapCtx.moveTo(0, 0); minimapCtx.lineTo(48, 0); minimapCtx.lineTo(240, 192); minimapCtx.lineTo(240, 240); minimapCtx.lineTo(192, 240); minimapCtx.lineTo(0, 48); minimapCtx.fill();
+            const sc = minimapCanvas.width / MAP_SIZE;
+            minimapCtx.fillStyle = '#1e2328'; for(let o of OBSTACLES) minimapCtx.fillRect(o.x*sc, o.y*sc, o.w*sc, o.h*sc);
+            minimapCtx.fillStyle = '#1b3a24'; for(let b of BRUSHES) minimapCtx.fillRect(b.x*sc, b.y*sc, b.w*sc, b.h*sc);
+            minimapCtx.strokeStyle = 'rgba(200, 170, 110, 0.8)'; minimapCtx.lineWidth = 2; minimapCtx.strokeRect(camera.x * sc, camera.y * sc, canvas.width * sc, canvas.height * sc);
+
+            for (let e of entities) {
+                if (e.isDead) continue; 
+                if (!isVisibleToPlayer(e)) continue; // ミニマップ上の可視チェック
+                
+                let s = 5; if (e.type === 'structure') s = e.isBase ? 10 : 8; if (e.type === 'hero') s = 7; if (e.type === 'minion') s = 4;
+                
+                if (e.isPlayer) {
+                    let isStealth = e.inBush && e.revealTimer <= 0;
+                    s = 9;
+                    if (isStealth) {
+                        // ステルス状態：半透明の中抜きの丸
+                        minimapCtx.strokeStyle = '#f1c40f';
+                        minimapCtx.fillStyle = 'rgba(241, 196, 15, 0.4)';
+                        minimapCtx.lineWidth = 1.5;
+                        minimapCtx.beginPath();
+                        minimapCtx.arc(e.x * sc, e.y * sc, s/2 + 1, 0, Math.PI * 2);
+                        minimapCtx.fill();
+                        minimapCtx.stroke();
+                    } else {
+                        // 通常状態：塗りつぶしの四角
+                        minimapCtx.fillStyle = '#f1c40f';
+                        minimapCtx.fillRect((e.x * sc) - s/2, (e.y * sc) - s/2, s, s);
+                    }
+                } else {
+                    minimapCtx.fillStyle = e.team === TEAM_BLUE ? '#00a0e9' : '#e74c3c';
+                    minimapCtx.fillRect((e.x * sc) - s/2, (e.y * sc) - s/2, s, s);
+                }
+            }
+        }
+
+        // ==========================================
+        // メインループ
+        // ==========================================
+        function gameLoop() {
+            if (!gameOver) {
+                frameCount++; if (frameCount % (FPS * 30) === 0) spawnMinions();
+                if (announcementTimer > 0) { announcementTimer--; if (announcementTimer <= 0) document.getElementById('announcement').style.opacity = 0; }
+                
+                entities.forEach(e => e.update()); projectiles.forEach(p => p.update()); particles.forEach(p => p.update()); floatingTexts.forEach(t => t.update());
+                entities = entities.filter(e => !e.isDead || e.type === 'hero' || e.type === 'structure' || e.type === 'dragon'); 
+                projectiles = projectiles.filter(p => p.active); particles = particles.filter(p => p.life > 0); floatingTexts = floatingTexts.filter(t => t.life > 0);
+                
+                if (player) { 
+                    let targetCamX = player.x - canvas.width * 0.3;
+                    let targetCamY = player.y - canvas.height * 0.7;
+                    camera.x += (targetCamX - camera.x) * 0.15; 
+                    camera.y += (targetCamY - camera.y) * 0.15; 
+                    camera.x = Math.max(0, Math.min(MAP_SIZE - canvas.width, camera.x)); 
+                    camera.y = Math.max(0, Math.min(MAP_SIZE - canvas.height, camera.y)); 
+                }
+                updateHUD();
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.save(); ctx.translate(-camera.x, -camera.y);
+            drawBackground(ctx);
+
+            let renderQueue = [];
+            entities.forEach(e => { if(!e.isDead) renderQueue.push({ type: 'entity', yDepth: e.y, obj: e }); });
+            TREES.forEach(t => renderQueue.push({ type: 'tree', yDepth: t.y, obj: t }));
+            OBSTACLES.forEach(o => renderQueue.push({ type: 'obstacle', yDepth: o.y + o.h, obj: o })); 
+            
+            renderQueue.sort((a, b) => a.yDepth - b.yDepth);
+
+            renderQueue.forEach(item => {
+                if (item.type === 'entity') item.obj.draw(ctx);
+                else if (item.type === 'tree') draw3DTree(ctx, item.obj);
+                else if (item.type === 'obstacle') draw3DObstacle(ctx, item.obj);
+            });
+            
+            entities.forEach(e => e.drawHealth(ctx));
+            projectiles.forEach(p => {
+                ctx.save(); ctx.translate(p.x, p.y - p.z * sinP);
+                if (p.isShuriken) { ctx.rotate(frameCount*0.5); ctx.fillStyle = p.color; ctx.beginPath(); ctx.moveTo(p.size, 0); ctx.lineTo(0, -p.size); ctx.lineTo(-p.size, 0); ctx.lineTo(0, p.size); ctx.fill(); }
+                else if (p.isRocket) {
+                    ctx.rotate(Math.atan2(p.vy, p.vx));
+                    ctx.fillStyle = p.color; ctx.beginPath(); ctx.moveTo(p.size, 0); ctx.lineTo(p.size*0.5, p.size*0.5); ctx.lineTo(-p.size, p.size*0.4); ctx.lineTo(-p.size, -p.size*0.4); ctx.lineTo(p.size*0.5, -p.size*0.5); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.size*0.5, 0, p.size*0.2, 0, Math.PI*2); ctx.fill(); 
+                    ctx.fillStyle = '#f1c40f'; ctx.beginPath(); ctx.moveTo(-p.size, p.size*0.2); ctx.lineTo(-p.size*1.5, p.size*0.5); ctx.lineTo(-p.size*1.2, 0); ctx.lineTo(-p.size*1.5, -p.size*0.5); ctx.lineTo(-p.size, -p.size*0.2); ctx.closePath(); ctx.fill(); 
+                }
+                else { ctx.beginPath(); ctx.arc(0, 0, p.size, 0, Math.PI * 2); ctx.fillStyle = p.color; ctx.fill(); }
+                ctx.restore();
+            });
+            particles.forEach(p => p.draw(ctx)); floatingTexts.forEach(t => t.draw(ctx));
+
+            ctx.restore();
+            if (frameCount % 5 === 0) drawMinimap();
+            requestAnimationFrame(gameLoop);
+        }
+
+        initChampSelect();
+
+    </script>
+</body>
+</html>
